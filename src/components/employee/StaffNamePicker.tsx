@@ -6,10 +6,11 @@ import { Logo } from '../common/Logo';
 import { Search, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
 
 export const StaffNamePicker: React.FC = () => {
-  const { employees, selectStaff, setOwnerModalOpen } = useAuth();
+  const { employees, selectStaff, setOwnerModalOpen, lockMessage, clearLockMessage } = useAuth();
   const [search, setSearch] = useState('');
   const [selectedEmp, setSelectedEmp] = useState<Employee | null>(null);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const staffList = employees && employees.length > 0 ? employees : DEFAULT_STAFF;
 
@@ -18,11 +19,16 @@ export const StaffNamePicker: React.FC = () => {
     e.role.toLowerCase().includes(search.toLowerCase())
   );
 
-  const handleConfirm = () => {
-    if (selectedEmp) {
-      selectStaff(selectedEmp, rememberMe);
-    }
+  const handleConfirm = async () => {
+    if (!selectedEmp || busy) return;
+    setBusy(true);
+    setError('');
+    const why = await selectStaff(selectedEmp);
+    setBusy(false);
+    if (why) setError(why);
   };
+
+  const shownError = error || lockMessage;
 
   return (
     <div className="w-full max-w-md mx-auto px-4 py-6 sm:py-8 space-y-6">
@@ -39,6 +45,21 @@ export const StaffNamePicker: React.FC = () => {
           <span>Owner</span>
         </button>
       </div>
+
+      {shownError && (
+        <div className="p-3 rounded-xl border border-[#E8B4B4] bg-[#FFF1F1] text-xs text-[#8A1F1F] flex items-start justify-between gap-3">
+          <span>{shownError}</span>
+          <button
+            onClick={() => {
+              setError('');
+              clearLockMessage();
+            }}
+            className="text-[#8A1F1F] font-semibold shrink-0 cursor-pointer"
+          >
+            OK
+          </button>
+        </div>
+      )}
 
       {!selectedEmp ? (
         <div className="space-y-4">
@@ -118,29 +139,25 @@ export const StaffNamePicker: React.FC = () => {
             </p>
           </div>
 
-          <label className="flex items-center justify-center gap-2 text-xs text-[#0A0A0A] cursor-pointer select-none py-1">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-4 h-4 rounded border-[#E6E6E2] text-[#0A0A0A] accent-[#0A0A0A] cursor-pointer"
-            />
-            <span className="font-normal text-[#6E6E6A]">
-              Remember me on this browser
-            </span>
-          </label>
+          <p className="text-[11px] text-[#6E6E6A] py-1">
+            This phone will be set up as yours and stay signed in. Only the owner can move you to a new phone.
+          </p>
 
           <div className="space-y-2 pt-2">
             <button
               onClick={handleConfirm}
-              className="w-full py-3 px-4 rounded-xl font-semibold text-xs text-white bg-[#0A0A0A] hover:bg-[#222222] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              disabled={busy}
+              className="w-full disabled:opacity-60 py-3 px-4 rounded-xl font-semibold text-xs text-white bg-[#0A0A0A] hover:bg-[#222222] transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Continue to Today's Shift</span>
+              <span>{busy ? 'Checking this phone…' : "Continue to Today's Shift"}</span>
               <ArrowRight size={14} />
             </button>
 
             <button
-              onClick={() => setSelectedEmp(null)}
+              onClick={() => {
+                setSelectedEmp(null);
+                setError('');
+              }}
               className="w-full py-2 text-xs text-[#6E6E6A] hover:text-[#0A0A0A] font-normal cursor-pointer"
             >
               Choose a different staff member

@@ -16,6 +16,8 @@ const STORE_KEYS: Record<Collection, string> = {
 const OUTBOX_KEY = 'mp_sync_outbox';
 const VERSION_KEY = 'mp_sync_version';
 const TOKEN_KEY = 'mp_owner_token';
+const DEVICE_KEY = 'mp_device_id';
+const DEVICES_KEY = 'mp_devices_store';
 const ENDPOINT = '/api/sync';
 const POLL_MS = 20000;
 
@@ -66,6 +68,22 @@ export function setOwnerToken(token: string | null) {
   } catch {}
 }
 
+// A random id for this phone, made once and kept. The server ties each staff member to one phone.
+export function deviceId(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY) || '';
+    if (!/^[a-f0-9]{32}$/.test(id)) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 export function isShared(): boolean {
   return available === true;
 }
@@ -74,6 +92,8 @@ function headers(): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
   const t = ownerToken();
   if (t) h['x-owner-token'] = t;
+  const d = deviceId();
+  if (d) h['x-device-id'] = d;
   return h;
 }
 
@@ -102,6 +122,7 @@ async function call(method: 'GET' | 'POST', query: string, body?: any): Promise<
   if (!res.ok) {
     const err: any = new Error(data?.error || `Error ${res.status}`);
     err.status = res.status;
+    err.locked = Boolean(data?.locked);
     throw err;
   }
   if (available !== true) {
@@ -161,6 +182,7 @@ function applyServerData(data: any) {
     );
     write(STORE_KEYS.punches, [...kept, ...fresh]);
   }
+  if (Array.isArray(data.devices)) write(DEVICES_KEY, data.devices);
   if (data.version !== undefined) write(VERSION_KEY, data.version);
 }
 
@@ -200,7 +222,10 @@ export async function flush(): Promise<void> {
           await call('POST', '', { action: 'put', collection: entry.collection, item: entry.item });
         }
       } catch (err: any) {
-        if (!(err?.status === 400 || err?.status === 401)) break; // offline or busy: try later
+        if (err?.status === 409) {
+          // This phone is not the one set up for that staff member: the server will not take it.
+          window.dispatchEvent(new CustomEvent('mp-locked', { detail: err.message }));
+        } else if (!(err?.status === 400 || err?.status === 401)) break; // offline or busy: try later
       }
       outbox = read<OutboxEntry[]>(OUTBOX_KEY, []);
       const i = outbox.findIndex((e) => e.collection === entry.collection && idOf(e.item) === idOf(entry.item));
@@ -249,6 +274,31 @@ function seedFromThisPhone() {
   if (!serverHasSettings) {
     share('settings', { ...DEFAULT_SETTINGS, ...read<any>(STORE_KEYS.settings, {}) });
   }
+}
+
+// Ties this phone to a staff member. ok is false only when the server says another phone has them
+// (or this phone belongs to someone else). With no connection the phone is let in; the server checks
+// again when the punches are sent.
+export async function claimDevice(employeeId: number): Promise<{ ok: boolean; message?: string }> {
+  if (available === false && offReason === 'no-api') return { ok: true };
+  try {
+    await call('POST', '', { action: 'claim', employee_id: employeeId });
+    return { ok: true };
+  } catch (err: any) {
+    if (err?.status === 409) return { ok: false, message: err.message };
+    return { ok: true };
+  }
+}
+
+export async function resetDevice(employeeId: number) {
+  await call('POST', '', { action: 'resetDevice', employee_id: employeeId });
+  write(VERSION_KEY, '');
+  await pull();
+}
+
+// Owner only: staff who have a phone set up, with when it was set up.
+export function deviceList(): { employee_id: number; at: string }[] {
+  return read<any[]>(DEVICES_KEY, []);
 }
 
 export async function ownerLogout() {

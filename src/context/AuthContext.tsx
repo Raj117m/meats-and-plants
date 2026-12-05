@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Employee, Settings } from '../types';
 import { api } from '../api';
-import { ready, isShared, ownerToken, ownerLogout } from '../sync';
+import { ready, isShared, ownerToken, ownerLogout, claimDevice } from '../sync';
 import { DEFAULT_STAFF, DEFAULT_SETTINGS } from '../data/defaultStaff';
 
 interface AuthContextType {
@@ -12,7 +12,9 @@ interface AuthContextType {
   ownerName: string;
   ownerModalOpen: boolean;
   setOwnerModalOpen: (open: boolean) => void;
-  selectStaff: (employee: Employee, rememberOnDevice: boolean) => void;
+  selectStaff: (employee: Employee, rememberOnDevice?: boolean) => Promise<string | null>;
+  lockMessage: string;
+  clearLockMessage: () => void;
   switchStaff: () => void;
   loginAsOwner: (password: string) => Promise<boolean>;
   logoutOwner: () => void;
@@ -30,6 +32,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [ownerName, setOwnerName] = useState<string>('Abhigit');
   const [ownerModalOpen, setOwnerModalOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
+  const [lockMessage, setLockMessage] = useState<string>('');
+
+  // Sends this phone back to the name list with the reason (another phone is set up for this person).
+  const lockOut = (message: string) => {
+    localStorage.removeItem('mp_remembered_staff_id');
+    setCurrentStaff(null);
+    setLockMessage(message || 'This phone is not set up for you. Ask the owner to reset your phone.');
+  };
 
   const refreshEmployees = async () => {
     try {
@@ -71,24 +81,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const onSync = () => refreshEmployees();
     window.addEventListener('mp-sync', onSync);
     // With the shared store, the owner must have a server login; an old local-only login is cleared.
-    ready().then(() => {
+    const onLocked = (e: Event) => lockOut(String((e as CustomEvent).detail || ''));
+    window.addEventListener('mp-locked', onLocked);
+    ready().then(async () => {
       if (isShared() && !ownerToken() && localStorage.getItem('mp_owner_authenticated') === 'true') {
         localStorage.removeItem('mp_owner_authenticated');
         setIsOwnerAuthenticated(false);
         setRole('staff');
       }
+      // A remembered staff member stays signed in; check this phone is still the one set up for them.
+      const savedId = Number(localStorage.getItem('mp_remembered_staff_id') || 0);
+      if (savedId) {
+        const res = await claimDevice(savedId);
+        if (!res.ok) lockOut(res.message || '');
+      }
     });
-    return () => window.removeEventListener('mp-sync', onSync);
+    return () => {
+      window.removeEventListener('mp-sync', onSync);
+      window.removeEventListener('mp-locked', onLocked);
+    };
   }, []);
 
-  const selectStaff = (employee: Employee, rememberOnDevice: boolean) => {
+  // Staff stay signed in on their phone (closing the browser does not end anything), and the phone
+  // is tied to them so nobody can check in for them from another phone.
+  const selectStaff = async (employee: Employee): Promise<string | null> => {
+    const res = await claimDevice(employee.id);
+    if (!res.ok) return res.message || 'This phone is not set up for you.';
+    setLockMessage('');
     setCurrentStaff(employee);
     setRole('staff');
-    if (rememberOnDevice) {
-      localStorage.setItem('mp_remembered_staff_id', String(employee.id));
-    } else {
-      localStorage.removeItem('mp_remembered_staff_id');
-    }
+    localStorage.setItem('mp_remembered_staff_id', String(employee.id));
+    return null;
   };
 
   const switchStaff = () => {
@@ -130,6 +153,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ownerModalOpen,
         setOwnerModalOpen,
         selectStaff,
+        lockMessage,
+        clearLockMessage: () => setLockMessage(''),
         switchStaff,
         loginAsOwner,
         logoutOwner,

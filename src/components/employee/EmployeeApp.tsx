@@ -6,11 +6,19 @@ import { LeaveTab } from './LeaveTab';
 import { RulesModal } from '../common/RulesModal';
 import { Clock, Calendar, CalendarDays, Lock, Info, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { syncState } from '../../sync';
 
 export const EmployeeApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'today' | 'month' | 'leave'>('today');
   const [rulesOpen, setRulesOpen] = useState(false);
   const { currentStaff, setOwnerModalOpen, switchStaff } = useAuth();
+  const [shareState, setShareState] = useState(syncState());
+  React.useEffect(() => {
+    const onState = () => setShareState(syncState());
+    window.addEventListener('mp-sync-state', onState);
+    onState();
+    return () => window.removeEventListener('mp-sync-state', onState);
+  }, []);
 
   return (
     <div className="w-full max-w-md mx-auto min-h-screen bg-[#FAFAF8] flex flex-col justify-between pb-24">
@@ -57,6 +65,11 @@ export const EmployeeApp: React.FC = () => {
             </button>
           </div>
         </div>
+        {shareState === 'no-store' && (
+          <p className="mt-2 text-[11px] text-[#7A4B12] bg-[#FFF6E8] border border-[#E8C9A0] rounded-lg px-2.5 py-1.5">
+            Not connected to the shop yet. Your punches are saved on this phone and will be sent once it connects.
+          </p>
+        )}
       </header>
 
       {/* Main Tab Content */}

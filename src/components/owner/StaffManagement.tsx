@@ -5,6 +5,7 @@ import { formatINR } from '../../utils/currency';
 import { formatTime12, formatDuration } from '../../utils/time';
 import { shiftFor, breakFor, breakLabel, hhmmTo12 } from '../../utils/staffSchedule';
 import { DEFAULT_SETTINGS } from '../../data/defaultStaff';
+import { deviceList, resetDevice, isShared } from '../../sync';
 import { Settings } from '../../types';
 import {
   Users,
@@ -107,6 +108,27 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     setNewHasBreak(true);
     setNewBreakMinutes(shopSettings.break_length_minutes || 180);
     setAddModalOpen(true);
+  };
+
+  // Which staff have a phone set up (one phone per person).
+  const [phones, setPhones] = useState(deviceList());
+  useEffect(() => {
+    const onSync = () => setPhones(deviceList());
+    window.addEventListener('mp-sync', onSync);
+    return () => window.removeEventListener('mp-sync', onSync);
+  }, []);
+
+  const handleResetPhone = async (emp: Employee) => {
+    const ok = window.confirm(
+      `Reset ${emp.name}'s phone?\n\nTheir old phone stops working for them, and the next phone they open the app on becomes theirs. Their shifts and records are kept.`
+    );
+    if (!ok) return;
+    try {
+      await resetDevice(emp.id);
+      setPhones(deviceList());
+    } catch (err: any) {
+      alert(err?.message || 'Could not reset the phone. Check the connection and try again.');
+    }
   };
 
   const handleDelete = async () => {
@@ -524,6 +546,26 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                         </p>
                       );
                     })()}
+                    {isShared() && (() => {
+                      const phone = phones.find((d) => Number(d.employee_id) === emp.id);
+                      return (
+                        <p className="text-[11px] text-[#7A746A] flex items-center gap-1.5">
+                          <span>
+                            {phone
+                              ? `Phone set up ${new Date(phone.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+                              : 'No phone set up yet'}
+                          </span>
+                          {phone && (
+                            <button
+                              onClick={() => handleResetPhone(emp)}
+                              className="text-[#B0235F] font-semibold hover:underline cursor-pointer"
+                            >
+                              Reset phone
+                            </button>
+                          )}
+                        </p>
+                      );
+                    })()}
 
                     {/* Dual Wage Display ("₹600/day · ≈ ₹18,000/month") */}
                     <div className="pt-0.5 flex items-center gap-1.5 text-xs flex-wrap">
@@ -579,7 +621,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                         {todayItem.status === 'on_floor'
                           ? 'On Floor'
                           : todayItem.status === 'on_break'
-                          ? 'On 3-hr Break'
+                          ? 'On Break'
                           : todayItem.status === 'checked_out'
                           ? 'Shift Completed'
                           : todayItem.status === 'on_leave'

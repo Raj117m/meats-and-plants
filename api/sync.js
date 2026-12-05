@@ -4,7 +4,11 @@
 // as environment variables when the store is connected to this project; nothing is typed by hand.
 import crypto from 'node:crypto';
 
-// Vercel may add a custom prefix to the store's variable names (e.g. STORAGE_KV_REST_API_URL), so look for any match.
+// How this deployment reaches the store. Vercel names the variables differently depending on which
+// store was connected and whether a prefix was chosen, so every common form is accepted:
+//  1. an Upstash REST address and key (KV_REST_API_URL / UPSTASH_REDIS_REST_URL, any prefix)
+//  2. an Upstash REDIS_URL, turned into its REST address
+//  3. any other REDIS_URL (for example Vercel's "Redis" store), reached with the redis client
 function findEnv(suffixes, avoid) {
   const keys = Object.keys(process.env);
   for (const suf of suffixes) {
@@ -15,8 +19,33 @@ function findEnv(suffixes, avoid) {
 }
 const URL_ENV = findEnv(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL', 'REDIS_REST_URL']);
 const TOKEN_ENV = findEnv(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN', 'REDIS_REST_TOKEN'], 'READ_ONLY');
-const STORE_URL = URL_ENV.value;
-const STORE_TOKEN = TOKEN_ENV.value;
+const REDIS_ENV = findEnv(['REDIS_URL', 'KV_URL']);
+let STORE_URL = URL_ENV.value;
+let STORE_TOKEN = TOKEN_ENV.value;
+let MODE = STORE_URL && STORE_TOKEN ? 'rest' : null;
+if (!MODE && REDIS_ENV.value) {
+  try {
+    const u = new URL(REDIS_ENV.value);
+    if (u.hostname.endsWith('.upstash.io') && u.password) {
+      STORE_URL = `https://${u.hostname}`;
+      STORE_TOKEN = decodeURIComponent(u.password);
+      MODE = 'rest';
+    } else {
+      MODE = 'tcp';
+    }
+  } catch {}
+}
+
+let tcpClient = null;
+async function tcp() {
+  if (tcpClient && tcpClient.isOpen) return tcpClient;
+  const { createClient } = await import('redis');
+  tcpClient = createClient({ url: REDIS_ENV.value, socket: { connectTimeout: 5000 } });
+  tcpClient.on('error', () => {});
+  await tcpClient.connect();
+  return tcpClient;
+}
+
 const P = 'mp:';
 const DEFAULT_PASSWORD = process.env.OWNER_PASSWORD || 'meats2026';
 const SESSION_DAYS = 30;
@@ -31,6 +60,10 @@ const TIME_RE = /^\d{2}:\d{2}$/;
 const PUNCH_TYPES = new Set(['check_in', 'start_break', 'end_break', 'check_out']);
 
 async function store(commands) {
+  if (MODE === 'tcp') {
+    const c = await tcp();
+    return Promise.all(commands.map((cmd) => c.sendCommand(cmd.map((x) => String(x)))));
+  }
   const res = await fetch(`${STORE_URL}/pipeline`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${STORE_TOKEN}`, 'Content-Type': 'application/json' },
@@ -153,9 +186,10 @@ async function readAll(owner, months) {
     ['GET', `${P}settings`],
     ['HGETALL', `${P}leaves`],
     ['HGETALL', `${P}punchreq`],
+    ['HGETALL', `${P}devices`],
     ...months.map((m) => ['HGETALL', `${P}punches:${m}`])
   ];
-  const [ver, emps, settings, leaves, preqs, ...punchMonths] = await store(cmds);
+  const [ver, emps, settings, leaves, preqs, devs, ...punchMonths] = await store(cmds);
   let parsedSettings = null;
   try {
     parsedSettings = settings ? JSON.parse(settings) : null;
@@ -170,8 +204,62 @@ async function readAll(owner, months) {
     settings: parsedSettings,
     leaveRequests: hashToList(leaves),
     punchRequests: hashToList(preqs),
+    // Which staff have a phone set up (owner only; the phone ids themselves are never sent).
+    devices: owner ? hashToList(devs).map((d) => ({ employee_id: d.employee_id, at: d.at })) : undefined,
     punches: punchMonths.flatMap(hashToList)
   };
+}
+
+// ---- One phone per staff member ----
+// Each phone makes a random id the first time and sends it with every request. A staff member is
+// tied to the first phone that uses their name; another phone is refused until the owner resets it.
+// A phone is also tied to one staff member, so one phone cannot punch for several people.
+const DEVICE_RE = /^[a-f0-9]{32}$/;
+function deviceOf(req) {
+  const d = String(req.headers['x-device-id'] || '');
+  return DEVICE_RE.test(d) ? d : '';
+}
+async function employeeName(id) {
+  const [raw] = await store([['HGET', `${P}employees`, String(id)]]);
+  try {
+    return JSON.parse(raw).name || 'another staff member';
+  } catch {
+    return 'another staff member';
+  }
+}
+// Returns null when this phone may act for the staff member (binding it if this is the first time),
+// or a message saying why not.
+async function claimFor(employeeId, device) {
+  if (!device) return 'This phone could not be identified. Reload the page and try again.';
+  const empKey = String(employeeId);
+  const [mine, holder] = await store([
+    ['HGET', `${P}devices`, empKey],
+    ['HGET', `${P}devowner`, device]
+  ]);
+  let rec = null;
+  try {
+    rec = mine ? JSON.parse(mine) : null;
+  } catch {}
+  if (rec && rec.device === device) return null;
+  if (rec && rec.device !== device) {
+    return 'Your account is already set up on another phone. Ask the owner to reset your phone in Staff.';
+  }
+  if (holder && holder !== empKey) {
+    // Only counts while that staff member is still tied to this phone.
+    const [theirs] = await store([['HGET', `${P}devices`, holder]]);
+    let t = null;
+    try {
+      t = theirs ? JSON.parse(theirs) : null;
+    } catch {}
+    if (t && t.device === device) {
+      return `This phone is already set up for ${await employeeName(holder)}. Ask the owner to reset it in Staff.`;
+    }
+  }
+  const value = JSON.stringify({ employee_id: Number(employeeId), device, at: new Date().toISOString() });
+  const [set] = await store([['HSETNX', `${P}devices`, empKey, value]]);
+  if (Number(set) !== 1) return claimFor(employeeId, device); // another phone won the race; check again
+  await store([['HSET', `${P}devowner`, device, empKey], ['INCR', `${P}ver`]]);
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -179,7 +267,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET' && req.query && req.query.health === '1') {
     // Names only, never values: shows whether this deployment can see the store.
     let ping = null;
-    if (STORE_URL && STORE_TOKEN) {
+    if (MODE) {
       try {
         ping = (await store([['PING']]))[0];
       } catch (e) {
@@ -187,14 +275,15 @@ export default async function handler(req, res) {
       }
     }
     return res.json({
-      store: Boolean(STORE_URL && STORE_TOKEN),
-      urlVar: URL_ENV.key,
+      store: Boolean(MODE),
+      mode: MODE,
+      urlVar: URL_ENV.key || REDIS_ENV.key,
       tokenVar: TOKEN_ENV.key,
       ping,
       redisLikeVars: Object.keys(process.env).filter((k) => /KV|REDIS|UPSTASH/.test(k))
     });
   }
-  if (!STORE_URL || !STORE_TOKEN) {
+  if (!MODE) {
     return res.status(503).json({ error: 'Shared store not connected yet', setup: true });
   }
 
@@ -260,6 +349,30 @@ export default async function handler(req, res) {
       return res.json({ success: true });
     }
 
+    if (action === 'claim') {
+      // The owner's own browser may open any staff screen (for checks) without tying anyone to it.
+      if (owner) return res.json({ success: true, owner: true });
+      const id = Number(body.employee_id);
+      if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: 'Invalid staff' });
+      const why = await claimFor(id, deviceOf(req));
+      if (why) return res.status(409).json({ error: why, locked: true });
+      return res.json({ success: true });
+    }
+
+    if (action === 'resetDevice') {
+      if (!owner) return res.status(401).json({ error: 'Owner login needed' });
+      const id = String(Number(body.employee_id));
+      const [raw] = await store([['HGET', `${P}devices`, id]]);
+      let rec = null;
+      try {
+        rec = raw ? JSON.parse(raw) : null;
+      } catch {}
+      const cmds = [['HDEL', `${P}devices`, id], ['INCR', `${P}ver`]];
+      if (rec && rec.device) cmds.push(['HDEL', `${P}devowner`, rec.device]);
+      await store(cmds);
+      return res.json({ success: true });
+    }
+
     if (action === 'settings') {
       if (!owner) return res.status(401).json({ error: 'Owner login needed' });
       const settings = { ...(body.settings || {}) };
@@ -279,6 +392,10 @@ export default async function handler(req, res) {
       }
       const item = clean(collection, body.item, owner);
       if (!item) return res.status(400).json({ error: 'Invalid data' });
+      if (!owner) {
+        const why = await claimFor(item.employee_id, deviceOf(req));
+        if (why) return res.status(409).json({ error: why, locked: true });
+      }
       const key = collection === 'punches' ? `${P}punches:${item.date.slice(0, 7)}` : `${P}${HASH[collection]}`;
       // Staff can only add new items; the owner can also change existing ones.
       const write = owner
