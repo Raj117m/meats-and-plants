@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api } from '../api';
 import { formatDistance, getAccuratePosition, evaluateGeofenceRule, type GeoPosition, type MockGeoMode, checkAtCafe } from '../utils/geo';
+import { useSyncRefresh } from '../utils/useSyncRefresh';
 
 export type { MockGeoMode };
 
@@ -162,6 +163,8 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     loadStoreSettings();
   }, [loadStoreSettings]);
+  // the owner moved the café pin or changed the radius
+  useSyncRefresh(loadStoreSettings);
 
   useEffect(() => {
     refreshLocation();
