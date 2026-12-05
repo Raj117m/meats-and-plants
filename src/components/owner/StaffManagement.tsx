@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, getTodayDateStr } from '../../api';
+import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { Employee, LeaveRequest } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { formatTime12, formatDuration } from '../../utils/time';
@@ -96,7 +96,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
       if (period === 'today') {
         api.downloadAttendanceCsv(getTodayDateStr());
       } else {
-        api.downloadAttendanceCsv(undefined, '2026-11');
+        api.downloadAttendanceCsv(undefined, getCurrentMonthStr());
       }
     } catch (err: any) {
       alert(`Failed to export CSV: ${err.message}`);
@@ -162,7 +162,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         pay_type: newPayType,
         daily_wage: Number(newDailyWage),
         monthly_salary: newPayType === 'daily' ? Number(newDailyWage) * 30 : Number(newMonthlySalary),
-        joining_date: new Date().toISOString().split('T')[0],
+        joining_date: getTodayDateStr(),
         bonus_preference: 'pay',
         avatar_color: '#2F7D4F'
       });
@@ -255,15 +255,15 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="relative">
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:w-auto">
+          <div className="relative col-span-2 sm:col-span-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7A746A]" />
             <input
               type="text"
               placeholder="Search staff..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-white border border-[#ECE7DF] text-xs focus:outline-none focus:border-[#2F7D4F]"
+              className="w-full sm:w-48 pl-8 pr-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] text-xs focus:outline-none focus:border-[#2F7D4F]"
             />
           </div>
 
@@ -271,18 +271,18 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
           <button
             onClick={() => handleExportCsv('today')}
             disabled={exportingCsv}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#ECE7DF] text-xs font-bold text-[#22201C] hover:bg-[#F6F2EA] shadow-2xs cursor-pointer active:scale-95 transition-all"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] whitespace-nowrap rounded-xl bg-white border border-[#ECE7DF] text-xs font-bold text-[#22201C] hover:bg-[#F6F2EA] shadow-2xs cursor-pointer active:scale-95 transition-all"
             title="Download complete attendance and timings CSV for today (all staff)"
           >
             <Download size={14} className="text-[#2F7D4F]" />
-            <span>{exportingCsv ? 'Exporting...' : 'Export Attendance CSV'}</span>
+            <span>{exportingCsv ? 'Exporting...' : 'Today CSV'}</span>
           </button>
 
           <button
             onClick={() => handleExportCsv('month')}
             disabled={exportingCsv}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#ECE7DF] text-xs font-semibold text-[#7A746A] hover:text-[#22201C] hover:bg-[#F6F2EA] shadow-2xs cursor-pointer active:scale-95 transition-all"
-            title="Download full month attendance and payroll CSV for November 2026"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] whitespace-nowrap rounded-xl bg-white border border-[#ECE7DF] text-xs font-semibold text-[#7A746A] hover:text-[#22201C] hover:bg-[#F6F2EA] shadow-2xs cursor-pointer active:scale-95 transition-all"
+            title="Download full month attendance and payroll CSV for this month"
           >
             <Calendar size={13} />
             <span>Month CSV</span>
@@ -290,7 +290,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
 
           <button
             onClick={() => setAddModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2F7D4F] text-white text-xs font-bold hover:bg-[#276842] shadow-xs cursor-pointer active:scale-95 transition-all"
+            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] whitespace-nowrap rounded-xl bg-[#2F7D4F] text-white text-xs font-bold hover:bg-[#276842] shadow-xs cursor-pointer active:scale-95 transition-all"
           >
             <Plus size={15} />
             <span>Add Staff Member</span>

@@ -3,7 +3,6 @@ import { Logo } from '../common/Logo';
 import { TodayTab } from './TodayTab';
 import { MyMonthTab } from './MyMonthTab';
 import { LeaveTab } from './LeaveTab';
-import { OwnerPasswordModal } from '../common/OwnerPasswordModal';
 import { RulesModal } from '../common/RulesModal';
 import { Clock, Calendar, CalendarDays, Lock, Info, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -116,9 +115,6 @@ export const EmployeeApp: React.FC = () => {
           </button>
         </div>
       </nav>
-
-      {/* Owner Password Sheet */}
-      <OwnerPasswordModal />
 
       {/* Rules Modal */}
       <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />

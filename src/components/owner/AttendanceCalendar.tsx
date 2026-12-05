@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { api } from '../../api';
+import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { Employee, DayRecord, LeaveRequest, PayrollEmployee, Holiday } from '../../types';
 import { AttendanceDrawer } from './AttendanceDrawer';
 import { EmployeeQuickProfileDrawer } from './EmployeeQuickProfileDrawer';
@@ -123,7 +123,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
   };
 
   const handleThisMonth = () => {
-    onMonthChange('2026-11');
+    onMonthChange(getCurrentMonthStr());
   };
 
   // Auto-scroll to today column with momentum on load / month change
@@ -139,7 +139,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
 
   const daysCount = new Date(year, monthNum, 0).getDate();
   const daysList = Array.from({ length: daysCount }, (_, i) => i + 1);
-  const todayDateStr = new Date().toISOString().split('T')[0];
+  const todayDateStr = getTodayDateStr();
   const isCurrentMonth = selectedMonth === todayDateStr.slice(0, 7);
   const currentDayNum = isCurrentMonth ? Number(todayDateStr.slice(8, 10)) : 16;
 
@@ -208,7 +208,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
   return (
     <div className="space-y-8">
       {/* Title & Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#22201C]">
             Attendance Matrix
@@ -218,21 +218,21 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:w-auto">
           {/* Search */}
-          <div className="relative">
+          <div className="relative col-span-2 sm:col-span-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7A746A]" />
             <input
               type="text"
               placeholder="Filter staff..."
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-white border border-[#ECE7DF] text-xs focus:outline-none focus:border-[#2F7D4F]"
+              className="w-full sm:w-44 pl-8 pr-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] text-xs focus:outline-none focus:border-[#2F7D4F]"
             />
           </div>
 
           {/* Month Navigation: ‹ Month Year › + This Month */}
-          <div className="flex items-center gap-1.5 bg-white p-1 rounded-2xl border border-[#ECE7DF] warm-card">
+          <div className="flex items-center justify-between gap-1.5 bg-white p-1 min-h-[44px] rounded-2xl border border-[#ECE7DF] warm-card">
             <button
               onClick={handlePrevMonth}
               className="p-1 rounded-xl hover:bg-[#F6F2EA] text-[#7A746A] hover:text-[#22201C] cursor-pointer"
@@ -253,7 +253,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
               <ChevronRight size={16} />
             </button>
 
-            {selectedMonth !== '2026-11' && (
+            {selectedMonth !== getCurrentMonthStr() && (
               <button
                 onClick={handleThisMonth}
                 className="ml-1 px-2 py-0.5 rounded-lg bg-[#EAF5EE] text-[#23633E] text-[10px] font-bold cursor-pointer"
@@ -266,7 +266,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
           {/* Export CSV */}
           <button
             onClick={exportCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#ECE7DF] text-xs font-semibold text-[#22201C] hover:bg-[#F6F2EA] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] whitespace-nowrap justify-center rounded-xl bg-white border border-[#ECE7DF] text-xs font-semibold text-[#22201C] hover:bg-[#F6F2EA] transition-colors cursor-pointer"
           >
             <Download size={13} />
             <span>Export CSV</span>

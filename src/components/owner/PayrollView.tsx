@@ -149,7 +149,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Header: ‹ Nov 2026 ›, Status badge (Draft/Finalized), Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-2xl font-bold tracking-tight text-[#0A0A0A]">
@@ -172,9 +172,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         </div>
 
         {/* Header Toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:w-auto">
           {/* Month Picker: ‹ Nov 2026 › */}
-          <div className="flex items-center gap-1.5 bg-[#FFFFFF] p-1 rounded-xl border border-[#E6E6E2]">
+          <div className="col-span-2 sm:col-span-1 flex items-center justify-between gap-1.5 bg-[#FFFFFF] p-1 min-h-[44px] rounded-xl border border-[#E6E6E2]">
             <button
               onClick={handlePrevMonth}
               className="p-1 rounded-lg hover:bg-[#F2F2EF] text-[#6E6E6A] hover:text-[#0A0A0A] transition-colors cursor-pointer"
@@ -197,7 +197,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           {/* Copy for WhatsApp */}
           <button
             onClick={handleCopyTeamWhatsApp}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#E6E6E2] text-xs font-medium text-[#0A0A0A] hover:bg-[#F2F2EF] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] whitespace-nowrap justify-center rounded-xl bg-[#FFFFFF] border border-[#E6E6E2] text-xs font-medium text-[#0A0A0A] hover:bg-[#F2F2EF] transition-colors cursor-pointer"
           >
             {copyTeamSuccess ? <Check size={14} className="text-[#2E7D4F]" /> : <Share2 size={14} />}
             <span>{copyTeamSuccess ? 'Copied' : 'Copy for WhatsApp'}</span>
@@ -206,7 +206,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           {/* Export PDF */}
           <button
             onClick={() => data && exportPayrollPDF(data, 'Meats & Plants')}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#E6E6E2] text-xs font-medium text-[#0A0A0A] hover:bg-[#F2F2EF] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] whitespace-nowrap justify-center rounded-xl bg-[#FFFFFF] border border-[#E6E6E2] text-xs font-medium text-[#0A0A0A] hover:bg-[#F2F2EF] transition-colors cursor-pointer"
           >
             <Download size={14} />
             <span>Export PDF</span>
@@ -217,7 +217,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <button
               onClick={handleFinalize}
               disabled={finalizing}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0A0A0A] text-white text-xs font-medium hover:bg-[#222222] transition-colors cursor-pointer disabled:opacity-50"
+              className="col-span-2 sm:col-span-1 flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] whitespace-nowrap justify-center rounded-xl bg-[#0A0A0A] text-white text-xs font-medium hover:bg-[#222222] transition-colors cursor-pointer disabled:opacity-50"
             >
               <Lock size={13} />
               <span>{finalizing ? 'Locking...' : 'Finalize'}</span>

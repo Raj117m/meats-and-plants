@@ -265,20 +265,6 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
     }
   };
 
-  const handleResetShift = async () => {
-    if (!currentStaff?.id) return;
-    try {
-      setLoading(true);
-      await api.resetEmployeeToday(currentStaff.id);
-      await fetchState();
-      if (onRefreshNeeded) onRefreshNeeded();
-    } catch (err: any) {
-      alert(`Error resetting: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const currentStatus = dayState?.status || 'NOT_STARTED';
 
   // Circular timer dial calculations
@@ -499,22 +485,13 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
             </div>
           )}
 
-          {/* Test Trial Reset Button */}
+          {/* Punch fix request */}
           <div className="pt-2 flex items-center justify-between text-[11px] text-[#6E6E6A]">
             <button
               onClick={() => setFixModalOpen(true)}
               className="hover:underline text-[#0A0A0A] font-medium cursor-pointer"
             >
               Forgot to punch? Request fix
-            </button>
-
-            <button
-              onClick={handleResetShift}
-              disabled={loading}
-              className="text-[#6E6E6A] hover:text-[#0A0A0A] hover:underline cursor-pointer"
-              title="Reset today's shift records to test again"
-            >
-              Reset for trial
             </button>
           </div>
         </div>

@@ -41,10 +41,11 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     radius: 150
   });
 
+  // Production: always use the phone's real GPS. Clear any old simulator choice left on this phone.
   const [mockMode, setMockModeState] = useState<MockGeoMode>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('mp_geo_mode') as MockGeoMode;
-      if (saved) return saved;
+      try { localStorage.removeItem('mp_geo_mode'); } catch {}
+      window.__MOCK_GEO_MODE = 'real';
     }
     return 'real';
   });
@@ -55,34 +56,18 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isLocating, setIsLocating] = useState(false);
   const [locatingAccuracy, setLocatingAccuracy] = useState<number | null>(null);
 
-  // Sync window global and localStorage for mock mode
+  // Only 'real' (live GPS) and 'off' (staff stopped sharing) are used. Nothing is saved on the phone.
   const setMockMode = useCallback((mode: MockGeoMode) => {
-    setMockModeState(mode);
+    const next: MockGeoMode = mode === 'off' ? 'off' : 'real';
+    setMockModeState(next);
     if (typeof window !== 'undefined') {
-      window.__MOCK_GEO_MODE = mode;
-      localStorage.setItem('mp_geo_mode', mode);
+      window.__MOCK_GEO_MODE = next;
     }
-    if (mode === 'inside') {
-      setUserLocation({
-        lat: storeCoords.lat + 0.00004,
-        lng: storeCoords.lng + 0.00004,
-        accuracy: 6,
-        mocked: true
-      });
-      setPermissionStatus('granted');
-    } else if (mode === 'away') {
-      setUserLocation({
-        lat: storeCoords.lat - 0.009,
-        lng: storeCoords.lng - 0.008,
-        accuracy: 12,
-        mocked: true
-      });
-      setPermissionStatus('granted');
-    } else if (mode === 'off') {
+    if (next === 'off') {
       setUserLocation(null);
       setPermissionStatus('denied');
     }
-  }, [storeCoords.lat, storeCoords.lng]);
+  }, []);
 
   const stopSharingLocation = useCallback(() => {
     setMockMode('off');
@@ -139,7 +124,6 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setMockModeState('real');
     if (typeof window !== 'undefined') {
       window.__MOCK_GEO_MODE = 'real';
-      localStorage.setItem('mp_geo_mode', 'real');
     }
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {

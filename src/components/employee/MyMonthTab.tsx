@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../api';
+import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { PayrollEmployee, DayRecord, LeaveRequest, Holiday } from '../../types';
 import { formatINR, formatINRAmountSigned } from '../../utils/currency';
 import { DayDetailSheet } from './DayDetailSheet';
@@ -271,7 +271,7 @@ export const MyMonthTab: React.FC = () => {
 
           {calendarDays.map(({ dayNum, dateKey, record, isPending, holiday }) => {
             const status = record?.status;
-            const isToday = dateKey === new Date().toISOString().split('T')[0];
+            const isToday = dateKey === getTodayDateStr();
             let dotStyle = 'bg-[#FAFAF8] text-[#6E6E6A] border-transparent';
 
             if (isPending) {

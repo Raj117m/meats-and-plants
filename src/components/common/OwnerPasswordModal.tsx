@@ -84,10 +84,6 @@ export const OwnerPasswordModal: React.FC = () => {
                 Incorrect password. Please try again.
               </p>
             )}
-
-            <p className="text-[11px] text-[#7A746A] mt-2">
-              Default password: <code className="bg-[#F6F2EA] px-1.5 py-0.5 rounded font-mono text-[#22201C]">meats2026</code>
-            </p>
           </div>
 
           <button

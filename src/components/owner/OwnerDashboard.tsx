@@ -9,7 +9,7 @@ import { SettingsView } from './SettingsView';
 import { UnifiedInboxDrawer } from './UnifiedInboxDrawer';
 import { RulesModal } from '../common/RulesModal';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../api';
+import { api, getCurrentMonthStr } from '../../api';
 import {
   Clock,
   Calendar,
@@ -31,7 +31,7 @@ import {
 export const OwnerDashboard: React.FC = () => {
   const { employees, refreshEmployees, ownerName, logoutOwner } = useAuth();
   const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'payroll' | 'holidays' | 'staff' | 'settings'>('today');
-  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+  const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthStr());
   const [inboxOpen, setInboxOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);

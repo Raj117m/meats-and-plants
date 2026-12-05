@@ -17,6 +17,17 @@ import { DEFAULT_STAFF, DEFAULT_SETTINGS, DEFAULT_HOLIDAYS } from './data/defaul
 const API_BASE = '/api';
 const PUNCHES_STORAGE_KEY = 'mp_punches_store';
 
+// One-time switch from the trial version to production: clear trial punches and simulator
+// choices left on this phone, so real records start clean. Runs once per phone.
+const DATA_VERSION_KEY = 'mp_data_version';
+const DATA_VERSION = 'production-1';
+try {
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(DATA_VERSION_KEY) !== DATA_VERSION) {
+    ['mp_punches_store', 'mp_geo_mode', 'mp_mock_ssid'].forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem(DATA_VERSION_KEY, DATA_VERSION);
+  }
+} catch {}
+
 function getLocalPunches(): any[] {
   try {
     return JSON.parse(localStorage.getItem(PUNCHES_STORAGE_KEY) || '[]');
@@ -30,6 +41,93 @@ function saveLocalPunches(punches: any[]) {
     localStorage.setItem(PUNCHES_STORAGE_KEY, JSON.stringify(punches));
   } catch {}
 }
+
+// Staff list and settings saved on this device, so owner edits (wages, salaries, settings) stick.
+const EMPLOYEES_STORAGE_KEY = 'mp_employees_store';
+const SETTINGS_STORAGE_KEY = 'mp_settings_store';
+
+function getLocalEmployees(): Employee[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(EMPLOYEES_STORAGE_KEY) || 'null');
+    if (Array.isArray(saved) && saved.length > 0) return saved;
+  } catch {}
+  return DEFAULT_STAFF;
+}
+
+function saveLocalEmployees(list: Employee[]) {
+  try {
+    localStorage.setItem(EMPLOYEES_STORAGE_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+function getLocalSettings(): Settings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || 'null');
+    if (saved && typeof saved === 'object') return { ...DEFAULT_SETTINGS, ...saved };
+  } catch {}
+  return DEFAULT_SETTINGS;
+}
+
+function saveLocalSettings(settings: Settings) {
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {}
+}
+
+function daysInMonthOf(month: string): number {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
+function minutesOfDay(hhmm: string): number {
+  const [h, m] = (hhmm || '00:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+// Builds the owner's month grid from the punches saved with their dates, so past days stay on record.
+function computeLocalMonthDayMap(month: string): Record<string, DayRecord> {
+  const settings = getLocalSettings();
+  const monthPunches = getLocalPunches().filter((p) => typeof p.date === 'string' && p.date.startsWith(month));
+  const keys = Array.from(new Set(monthPunches.map((p) => `${p.employee_id}_${p.date}`)));
+  const dayMap: Record<string, DayRecord> = {};
+
+  keys.forEach((key, idx) => {
+    const [empIdStr, date] = key.split('_');
+    const employeeId = Number(empIdStr);
+    const state = computeLocalDayState(employeeId, date);
+    if (!state.shiftStart) return;
+
+    const checkIn = new Date(state.shiftStart);
+    const checkInMinutes = checkIn.getHours() * 60 + checkIn.getMinutes();
+    const lateBy = checkInMinutes - minutesOfDay(settings.shift_start) - (settings.grace_minutes || 0);
+    const isLate = lateBy > 0;
+
+    let breakMinutes = 0;
+    if (state.breakStart) {
+      const endMs = state.breakEnd ? new Date(state.breakEnd).getTime() : Date.now();
+      breakMinutes = Math.max(0, Math.round((endMs - new Date(state.breakStart).getTime()) / 60000));
+    }
+
+    dayMap[key] = {
+      id: idx + 1,
+      employee_id: employeeId,
+      date,
+      status: isLate ? 'late' : 'present',
+      deduction: 'none',
+      is_late: isLate ? 1 : 0,
+      late_minutes: isLate ? lateBy : 0,
+      break_taken_minutes: breakMinutes,
+      break_skipped: state.breakSkipped ? 1 : 0,
+      manual_override: 0,
+      notes: null,
+      punches: state.punches as any
+    };
+  });
+
+  return dayMap;
+}
+
+export const getCurrentMonthStr = (): string => getTodayDateStr().slice(0, 7);
 
 export const getTodayDateStr = (): string => {
   const d = new Date();
@@ -97,7 +195,7 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
     }
   }
 
-  const emp = DEFAULT_STAFF.find((e) => e.id === employeeId);
+  const emp = getLocalEmployees().find((e) => e.id === employeeId);
 
   return {
     status,
@@ -125,7 +223,8 @@ function computeLocalRoster(date: string = getTodayDateStr()): RosterResponse {
   let notInYet = 0;
   let onLeave = 0;
 
-  const roster = DEFAULT_STAFF.map((emp) => {
+  const activeStaff = getLocalEmployees().filter((e) => e.is_active !== 0);
+  const roster = activeStaff.map((emp) => {
     const state = computeLocalDayState(emp.id, date);
 
     let mappedStatus: 'not_in_yet' | 'on_floor' | 'on_break' | 'checked_out' | 'on_leave' = 'not_in_yet';
@@ -182,7 +281,7 @@ function computeLocalRoster(date: string = getTodayDateStr()): RosterResponse {
       onBreak,
       notInYet,
       onLeave,
-      total: DEFAULT_STAFF.length
+      total: activeStaff.length
     },
     roster
   };
@@ -203,7 +302,7 @@ export const api = {
       const res = await fetch(`${API_BASE}/settings`);
       return await handleResponse<Settings>(res);
     } catch {
-      return DEFAULT_SETTINGS;
+      return getLocalSettings();
     }
   },
 
@@ -216,7 +315,9 @@ export const api = {
       });
       return await handleResponse<Settings>(res);
     } catch {
-      return { ...DEFAULT_SETTINGS, ...data };
+      const next = { ...getLocalSettings(), ...data } as Settings;
+      saveLocalSettings(next);
+      return next;
     }
   },
 
@@ -230,9 +331,9 @@ export const api = {
         {
           id: 1,
           name: 'Sparta Building (Main Branch)',
-          lat: DEFAULT_SETTINGS.store_lat,
-          lng: DEFAULT_SETTINGS.store_lng,
-          radius: DEFAULT_SETTINGS.geofence_radius,
+          lat: getLocalSettings().store_lat,
+          lng: getLocalSettings().store_lng,
+          radius: getLocalSettings().geofence_radius,
           is_primary: 1
         }
       ];
@@ -321,10 +422,11 @@ export const api = {
       });
       return await handleResponse(res);
     } catch {
-      if (password === 'meats2026') {
+      const settings = getLocalSettings();
+      if (password === settings.owner_password) {
         return {
           authenticated: true,
-          user: { role: 'owner', name: 'Abhigit' }
+          user: { role: 'owner', name: settings.owner_name }
         };
       }
       return { authenticated: false, user: null };
@@ -336,28 +438,59 @@ export const api = {
     try {
       const res = await fetch(`${API_BASE}/employees`);
       const emps = await handleResponse<Employee[]>(res);
-      return emps && emps.length > 0 ? emps : DEFAULT_STAFF;
+      return emps && emps.length > 0 ? emps : getLocalEmployees();
     } catch {
-      return DEFAULT_STAFF;
+      return getLocalEmployees();
     }
   },
 
   async createEmployee(data: Partial<Employee>): Promise<Employee> {
-    const res = await fetch(`${API_BASE}/employees`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    return handleResponse<Employee>(res);
+    try {
+      const res = await fetch(`${API_BASE}/employees`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      return await handleResponse<Employee>(res);
+    } catch {
+      const list = getLocalEmployees();
+      const nextId = list.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+      const created = {
+        ...DEFAULT_STAFF[0],
+        phone: '',
+        pin: '',
+        daily_wage: 0,
+        monthly_salary: 0,
+        ...data,
+        id: nextId,
+        is_active: 1,
+        break_bank_skipped: 0,
+        bonus_holidays_earned: 0,
+        bonus_holidays_used: 0,
+        breakBank: { totalSkipped: 0, totalRedeemed: 0, available: 0, needed: 4, canRedeem: false },
+        pendingLeaves: []
+      } as Employee;
+      saveLocalEmployees([...list, created]);
+      return created;
+    }
   },
 
   async updateEmployee(id: number, data: Partial<Employee>): Promise<Employee> {
-    const res = await fetch(`${API_BASE}/employees/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    return handleResponse<Employee>(res);
+    try {
+      const res = await fetch(`${API_BASE}/employees/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      return await handleResponse<Employee>(res);
+    } catch {
+      const list = getLocalEmployees();
+      const current = list.find((e) => e.id === id);
+      if (!current) throw new Error('Staff member not found');
+      const updated = { ...current, ...data, id } as Employee;
+      saveLocalEmployees(list.map((e) => (e.id === id ? updated : e)));
+      return updated;
+    }
   },
 
   // Roster & Today State (Section 1)
@@ -376,36 +509,6 @@ export const api = {
       return await handleResponse<DayState>(res);
     } catch {
       return computeLocalDayState(employeeId, date);
-    }
-  },
-
-  async resetTodayRoster(date: string = getTodayDateStr()): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await fetch(`${API_BASE}/roster/reset-today`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date })
-      });
-      return await handleResponse(res);
-    } catch {
-      const remaining = getLocalPunches().filter((p) => p.date !== date);
-      saveLocalPunches(remaining);
-      return { success: true, message: `All shift punches reset for ${date}` };
-    }
-  },
-
-  async resetEmployeeToday(employee_id: number, date: string = getTodayDateStr()): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await fetch(`${API_BASE}/roster/reset-employee-today`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ employee_id, date })
-      });
-      return await handleResponse(res);
-    } catch {
-      const remaining = getLocalPunches().filter((p) => !(p.employee_id === employee_id && p.date === date));
-      saveLocalPunches(remaining);
-      return { success: true, message: `Punches reset for employee #${employee_id}` };
     }
   },
 
@@ -451,7 +554,8 @@ export const api = {
       // Local fallback simulation
       const punches = getLocalPunches();
       const timestamp = body.time || new Date().toISOString();
-      const date = timestamp.slice(0, 10);
+      // Live punches use the phone's local date (IST), manual punches use the date the owner picked.
+      const date = body.time ? body.time.slice(0, 10) : body.date;
 
       const normAction = action.toLowerCase().replace(/_/g, '');
       let punchType = 'check_in';
@@ -548,7 +652,7 @@ export const api = {
   },
 
   // Attendance Month & Day
-  async getMonthAttendance(month: string = '2026-11'): Promise<{
+  async getMonthAttendance(month: string = getCurrentMonthStr()): Promise<{
     month: string;
     employees: Employee[];
     dayMap: Record<string, DayRecord>;
@@ -561,8 +665,8 @@ export const api = {
     } catch {
       return {
         month,
-        employees: DEFAULT_STAFF,
-        dayMap: {},
+        employees: getLocalEmployees(),
+        dayMap: computeLocalMonthDayMap(month),
         pendingLeaves: [],
         holidays: DEFAULT_HOLIDAYS
       };
@@ -589,59 +693,70 @@ export const api = {
   },
 
   // Payroll (Section 8 Accounting Statement)
-  async getMonthPayroll(month: string = '2026-11'): Promise<PayrollMonthResponse> {
+  async getMonthPayroll(month: string = getCurrentMonthStr()): Promise<PayrollMonthResponse> {
     try {
       const res = await fetch(`${API_BASE}/payroll/month?month=${month}`);
       return await handleResponse<PayrollMonthResponse>(res);
     } catch {
-      const records = DEFAULT_STAFF.map((emp) => {
-        const gross = emp.monthly_salary;
-        return {
-          employeeId: emp.id,
-          employeeName: emp.name,
-          role: emp.role,
-          payType: emp.pay_type,
-          baseSalary: gross,
-          dailyWage: emp.daily_wage,
-          dailyRate: emp.daily_wage,
-          halfDayRate: Math.round(emp.daily_wage / 2),
-          workingDays: 30,
-          presentDays: 24,
-          paidLeavesUsed: 2,
-          paidLeavesLeft: 1,
-          totalPaidLeavesQuota: 3,
-          availableBonusHolidays: emp.bonus_holidays_earned || 0,
-          holidayDaysCount: 2,
-          unpaidDaysCount: 0,
-          halfDaysCount: 0,
-          grossSalary: gross,
-          unpaidDaysDeductionAmount: 0,
-          halfDaysDeductionAmount: 0,
-          totalDeductions: 0,
-          netSalary: gross,
-          breaksBanked: emp.break_bank_skipped || 0,
-          breakBankRemainder: (emp.break_bank_skipped || 0) % 4
-        };
-      });
+      // Real figures from this month's saved punches. Amounts stay 0 until the owner sets each wage or salary.
+      const daysInMonth = daysInMonthOf(month);
+      const dayMap = computeLocalMonthDayMap(month);
+      const monthHolidays = DEFAULT_HOLIDAYS.filter((h) => h.date.startsWith(month));
+      const quota = getLocalSettings().paid_leaves_per_month || 3;
+      const records = getLocalEmployees()
+        .filter((e) => e.is_active !== 0)
+        .map((emp) => {
+          const presentDays = Object.values(dayMap).filter((d) => d.employee_id === emp.id).length;
+          const dailyRate = emp.pay_type === 'daily'
+            ? emp.daily_wage || 0
+            : Math.round((emp.monthly_salary || 0) / daysInMonth);
+          const gross = emp.pay_type === 'daily' ? presentDays * dailyRate : emp.monthly_salary || 0;
+          return {
+            employeeId: emp.id,
+            employeeName: emp.name,
+            role: emp.role,
+            payType: emp.pay_type,
+            baseSalary: emp.monthly_salary || 0,
+            dailyWage: emp.daily_wage || 0,
+            dailyRate,
+            halfDayRate: Math.round(dailyRate / 2),
+            workingDays: daysInMonth,
+            presentDays,
+            paidLeavesUsed: 0,
+            paidLeavesLeft: emp.paid_leaves_quota ?? quota,
+            totalPaidLeavesQuota: emp.paid_leaves_quota ?? quota,
+            availableBonusHolidays: emp.bonus_holidays_earned || 0,
+            holidayDaysCount: monthHolidays.length,
+            unpaidDaysCount: 0,
+            halfDaysCount: 0,
+            grossSalary: gross,
+            unpaidDaysDeductionAmount: 0,
+            halfDaysDeductionAmount: 0,
+            totalDeductions: 0,
+            netSalary: gross,
+            breaksBanked: emp.break_bank_skipped || 0,
+            breakBankRemainder: (emp.break_bank_skipped || 0) % 4
+          };
+        });
 
       const totalGross = records.reduce((s, r) => s + r.grossSalary, 0);
       const totalNet = records.reduce((s, r) => s + r.netSalary, 0);
 
       return {
         month,
-        daysInMonth: 30,
+        daysInMonth,
         isFinalized: false,
         finalizedAt: null,
         summary: {
           totalGross,
           totalDeductions: 0,
-          totalBonus: 2,
+          totalBonus: 0,
           totalNetPayable: totalNet
         },
         totals: {
           totalGross,
           totalDeductions: 0,
-          totalBonus: 2,
+          totalBonus: 0,
           totalNetPayable: totalNet,
           totalBase: totalGross,
           totalNet
@@ -699,23 +814,6 @@ export const api = {
     return handleResponse<AuditLogEntry[]>(res);
   },
 
-  // Cron demo triggers
-  async triggerAutoCheckout(timestamp?: string): Promise<{ success: boolean; autoCheckedOut: any[] }> {
-    const res = await fetch(`${API_BASE}/cron/trigger-auto-checkout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ timestamp })
-    });
-    return handleResponse(res);
-  },
-
-  async simulateReminders(): Promise<{ success: boolean; shiftReminders: any[]; breakReminders: any[] }> {
-    const res = await fetch(`${API_BASE}/cron/simulate-reminders`, {
-      method: 'POST'
-    });
-    return handleResponse(res);
-  },
-
   // CSV Attendance Export
   getAttendanceCsvUrl(date?: string, month?: string): string {
     const params = new URLSearchParams();
@@ -733,7 +831,7 @@ export const api = {
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = date ? `Meats_and_Plants_Attendance_${date}.csv` : `Meats_and_Plants_Attendance_${month || '2026-11'}.csv`;
+      a.download = date ? `Meats_and_Plants_Attendance_${date}.csv` : `Meats_and_Plants_Attendance_${month || getCurrentMonthStr()}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -755,7 +853,7 @@ export const api = {
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = date ? `Meats_and_Plants_Attendance_${date}.csv` : `Meats_and_Plants_Attendance_${month || '2026-11'}.csv`;
+      a.download = date ? `Meats_and_Plants_Attendance_${date}.csv` : `Meats_and_Plants_Attendance_${month || getCurrentMonthStr()}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();

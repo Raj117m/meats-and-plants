@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../api';
+import { api, getCurrentMonthStr } from '../../api';
 import { PayrollEmployee, DayRecord } from '../../types';
 import { formatINR, formatINRAmountSigned } from '../../utils/currency';
 import {
@@ -25,8 +25,8 @@ export const MyPayTab: React.FC = () => {
     try {
       setLoading(true);
       const [payRes, attRes] = await Promise.all([
-        api.getMonthPayroll('2026-11'),
-        api.getMonthAttendance('2026-11')
+        api.getMonthPayroll(getCurrentMonthStr()),
+        api.getMonthAttendance(getCurrentMonthStr())
       ]);
 
       const myPay = payRes.employees.find((e) => e.employeeId === currentUser.id);
@@ -52,11 +52,14 @@ export const MyPayTab: React.FC = () => {
     );
   }
 
-  // Generate 30 days for November mini-calendar
-  const daysInNov = 30;
-  const calendarDays = Array.from({ length: daysInNov }, (_, i) => {
+  // Mini-calendar for the current month
+  const monthStr = getCurrentMonthStr();
+  const [calYear, calMonth] = monthStr.split('-').map(Number);
+  const daysInMonth = new Date(calYear, calMonth, 0).getDate();
+  const monthLabel = new Date(calYear, calMonth - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const calendarDays = Array.from({ length: daysInMonth }, (_, i) => {
     const dayNum = i + 1;
-    const dateStr = `2026-11-${String(dayNum).padStart(2, '0')}`;
+    const dateStr = `${monthStr}-${String(dayNum).padStart(2, '0')}`;
     const dayRecord = daysMap[`${currentUser?.id}_${dateStr}`];
     return {
       dayNum,
@@ -71,7 +74,7 @@ export const MyPayTab: React.FC = () => {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-[#1C1C1A]">My Pay Ledger</h2>
-          <p className="text-xs text-[#6B6B66]">Cycle: November 2026 · 100% Transparent</p>
+          <p className="text-xs text-[#6B6B66]">Cycle: {monthLabel} · 100% Transparent</p>
         </div>
         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#E8F3EC] text-[#2F7D4F]">
           Active Month

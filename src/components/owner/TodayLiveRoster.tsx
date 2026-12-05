@@ -134,7 +134,7 @@ export const TodayLiveRoster: React.FC<TodayLiveRosterProps> = ({ employees }) =
       )}
 
       {/* Friendly Summary Line */}
-      <div className="p-4 rounded-2xl bg-[#F6F2EA] border border-[#ECE7DF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="p-4 rounded-2xl bg-[#F6F2EA] border border-[#ECE7DF] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
           <p className="text-base font-bold text-[#22201C] tracking-tight">
             "{summaryLine}"
@@ -145,10 +145,11 @@ export const TodayLiveRoster: React.FC<TodayLiveRosterProps> = ({ employees }) =
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Action buttons: 2x2 grid on phones, one tidy row on wider screens */}
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:w-auto">
           <button
             onClick={() => api.downloadAttendanceCsv(getTodayDateStr())}
-            className="glass-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#0A0A0A] shadow-xs transition-colors cursor-pointer min-h-[44px]"
+            className="glass-btn flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#0A0A0A] shadow-xs transition-colors cursor-pointer min-h-[44px] whitespace-nowrap"
             title="Download today's attendance & timings CSV"
           >
             <Download size={13} className="text-[#0A0A0A]" />
@@ -157,16 +158,16 @@ export const TodayLiveRoster: React.FC<TodayLiveRosterProps> = ({ employees }) =
 
           <button
             onClick={() => setLocationModalOpen(true)}
-            className="glass-btn-primary flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-colors cursor-pointer min-h-[44px]"
+            className="glass-btn-primary flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-colors cursor-pointer min-h-[44px] whitespace-nowrap"
             title="Open interactive map to set café location and radius"
           >
             <MapPin size={13} className="text-white" />
-            <span>📍 Set Café Location</span>
+            <span>Café Location</span>
           </button>
 
           <button
             onClick={() => fetchRoster(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#ECE7DF] text-xs font-semibold text-[#22201C] hover:bg-[#F6F2EA] transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#ECE7DF] text-xs font-semibold text-[#22201C] hover:bg-[#F6F2EA] transition-colors cursor-pointer min-h-[44px] whitespace-nowrap"
           >
             <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -178,7 +179,7 @@ export const TodayLiveRoster: React.FC<TodayLiveRosterProps> = ({ employees }) =
               setTargetAction('check_in');
               setPunchModalOpen(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#2F7D4F] text-white text-xs font-bold hover:bg-[#276842] shadow-xs transition-colors cursor-pointer active:scale-95"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2F7D4F] text-white text-xs font-bold hover:bg-[#276842] shadow-xs transition-colors cursor-pointer active:scale-95 min-h-[44px] whitespace-nowrap"
           >
             <PlusCircle size={14} />
             <span>Manual Punch</span>

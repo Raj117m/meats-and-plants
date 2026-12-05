@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../api';
+import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { LeaveRequest } from '../../types';
 import { Plus, X, Calendar as CalendarIcon, Clock, CheckCircle2, XCircle } from 'lucide-react';
 
@@ -12,8 +12,8 @@ export const LeaveTab: React.FC = () => {
 
   // Sheet / Modal state
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [startDate, setStartDate] = useState('2026-11-20');
-  const [endDate, setEndDate] = useState('2026-11-20');
+  const [startDate, setStartDate] = useState(getTodayDateStr());
+  const [endDate, setEndDate] = useState(getTodayDateStr());
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -23,7 +23,7 @@ export const LeaveTab: React.FC = () => {
       setLoading(true);
       const [reqList, payroll] = await Promise.all([
         api.getLeaveRequests(currentStaff.id),
-        api.getMonthPayroll('2026-11')
+        api.getMonthPayroll(getCurrentMonthStr())
       ]);
       setRequests(reqList);
 

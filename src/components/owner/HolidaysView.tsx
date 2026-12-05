@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api } from '../../api';
+import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { Holiday } from '../../types';
 import { DEFAULT_HOLIDAYS } from '../../data/defaultStaff';
 import { Plus, Edit2, Trash2, Calendar as CalendarIcon, List, X, Check } from 'lucide-react';
@@ -13,7 +13,7 @@ export const HolidaysView: React.FC = () => {
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [date, setDate] = useState('2026-11-08');
+  const [date, setDate] = useState(getTodayDateStr());
   const [name, setName] = useState('');
   const [isPaid, setIsPaid] = useState(true);
   const [saving, setSaving] = useState(false);

@@ -138,32 +138,6 @@ export async function getAccuratePosition(
     throw error;
   }
 
-  if (mockMode === 'inside') {
-    // 6 meters from café center (well inside geofence)
-    if (options.onProgress) {
-      options.onProgress(6, 1);
-    }
-    return {
-      lat: storeLat + 0.00004,
-      lng: storeLng + 0.00004,
-      accuracy: 6,
-      mocked: true
-    };
-  }
-
-  if (mockMode === 'away') {
-    // ~1.3 km away from café
-    if (options.onProgress) {
-      options.onProgress(12, 1);
-    }
-    return {
-      lat: storeLat - 0.009,
-      lng: storeLng - 0.008,
-      accuracy: 12,
-      mocked: true
-    };
-  }
-
   // Real device GPS collection via watchPosition
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {

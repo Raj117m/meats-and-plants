@@ -5,7 +5,7 @@ import { NetworkProvider } from './context/NetworkContext';
 import { StaffNamePicker } from './components/employee/StaffNamePicker';
 import { EmployeeApp } from './components/employee/EmployeeApp';
 import { OwnerDashboard } from './components/owner/OwnerDashboard';
-import { DemoBar } from './components/common/DemoBar';
+import { OwnerPasswordModal } from './components/common/OwnerPasswordModal';
 
 const AppContent: React.FC = () => {
   const { role, currentStaff, loading } = useAuth();
@@ -23,21 +23,21 @@ const AppContent: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#0A0A0A] antialiased">
-      {/* Reviewer / Prototype Demo Bar for quick Geofence switching & cron testing */}
-      <DemoBar />
-
       {/* Main App View: Owner Dashboard OR Staff Flow (Name Picker / Employee App) */}
-      <div className="pt-8">
+      <div>
         {role === 'owner' ? (
           <OwnerDashboard />
         ) : !currentStaff ? (
-          <div className="min-h-[calc(100vh-2rem)] flex flex-col justify-start">
+          <div className="min-h-screen flex flex-col justify-start">
             <StaffNamePicker />
           </div>
         ) : (
           <EmployeeApp />
         )}
       </div>
+
+      {/* Owner password sheet: mounted once so the Owner button works on every screen */}
+      <OwnerPasswordModal />
     </div>
   );
 };

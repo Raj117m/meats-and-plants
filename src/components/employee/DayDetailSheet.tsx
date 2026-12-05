@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { DayRecord, Employee } from '../../types';
 import { formatDateReadable, formatTime12 } from '../../utils/time';
 import { formatINR } from '../../utils/currency';
-import { api } from '../../api';
+import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { X, Calendar, Clock, Coffee, AlertCircle, CheckCircle2, Send } from 'lucide-react';
 
 interface DayDetailSheetProps {
@@ -26,7 +26,7 @@ export const DayDetailSheet: React.FC<DayDetailSheetProps> = ({
 }) => {
   if (!isOpen || !dateStr) return null;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTodayDateStr();
   const isFuture = dateStr > todayStr;
   const isPastOrToday = !isFuture;
 
