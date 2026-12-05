@@ -10,6 +10,7 @@ import { UnifiedInboxDrawer } from './UnifiedInboxDrawer';
 import { RulesModal } from '../common/RulesModal';
 import { useAuth } from '../../context/AuthContext';
 import { api, getCurrentMonthStr } from '../../api';
+import { syncState } from '../../sync';
 import {
   Clock,
   Calendar,
@@ -65,7 +66,19 @@ export const OwnerDashboard: React.FC = () => {
   useEffect(() => {
     fetchInboxCount();
     const interval = setInterval(fetchInboxCount, 12000);
-    return () => clearInterval(interval);
+    window.addEventListener('mp-sync', fetchInboxCount);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('mp-sync', fetchInboxCount);
+    };
+  }, []);
+
+  const [shareState, setShareState] = useState(syncState());
+  useEffect(() => {
+    const onState = () => setShareState(syncState());
+    window.addEventListener('mp-sync-state', onState);
+    onState();
+    return () => window.removeEventListener('mp-sync-state', onState);
   }, []);
 
   const [yearStr, monthNumStr] = selectedMonth.split('-');
@@ -256,6 +269,14 @@ export const OwnerDashboard: React.FC = () => {
             </button>
           </div>
         </header>
+
+        {(shareState === 'no-store' || shareState === 'no-api') && (
+          <div className="mx-3.5 sm:mx-6 md:mx-8 mt-3 rounded-xl border border-[#E8C9A0] bg-[#FFF6E8] px-4 py-2.5 text-[12px] text-[#7A4B12]">
+            {shareState === 'no-store'
+              ? 'Sync is off: the shared store is not connected yet, so punches and requests from other phones will not show here.'
+              : 'Sync is off on this link: punches and requests from other phones will not show here. Use the Vercel link.'}
+          </div>
+        )}
 
         {/* Main Content Area (Max width 1280px on desktop) */}
         <main className="flex-1 p-3.5 sm:p-6 md:p-8 max-w-[1280px] w-full mx-auto">

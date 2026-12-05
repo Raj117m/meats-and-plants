@@ -26,6 +26,13 @@ interface OutboxEntry {
 
 // null = not checked yet, true = shared store is live, false = this site has no shared store.
 let available: boolean | null = null;
+// Why sharing is off, for the owner's banner: 'no-store' (store not connected) or 'no-api' (site has no sync route).
+let offReason: 'no-store' | 'no-api' | null = null;
+export function syncState(): 'checking' | 'live' | 'no-store' | 'no-api' {
+  if (available === true) return 'live';
+  if (available === false) return offReason || 'no-api';
+  return 'checking';
+}
 let pulling: Promise<void> | null = null;
 let flushing = false;
 let serverEmployeeIds: Set<string> | null = null;
@@ -81,11 +88,15 @@ async function call(method: 'GET' | 'POST', query: string, body?: any): Promise<
   if (!type.includes('application/json')) {
     // A plain page came back: this copy of the app has no shared store (for example GitHub Pages).
     available = false;
+    offReason = 'no-api';
+    window.dispatchEvent(new Event('mp-sync-state'));
     throw new Error('No shared store here');
   }
   const data = await res.json();
   if (res.status === 503 && data && data.setup) {
     available = false;
+    offReason = 'no-store';
+    window.dispatchEvent(new Event('mp-sync-state'));
     throw new Error('Shared store not connected yet');
   }
   if (!res.ok) {
@@ -93,7 +104,11 @@ async function call(method: 'GET' | 'POST', query: string, body?: any): Promise<
     err.status = res.status;
     throw err;
   }
-  available = true;
+  if (available !== true) {
+    available = true;
+    offReason = null;
+    window.dispatchEvent(new Event('mp-sync-state'));
+  }
   return data;
 }
 
@@ -151,7 +166,7 @@ function applyServerData(data: any) {
 
 // Fetch what other phones saved. Pass months (YYYY-MM) to load older history.
 export async function pull(months?: string[]): Promise<void> {
-  if (available === false) return;
+  if (available === false && offReason === 'no-api') return;
   if (pulling && !months) return pulling;
   const run = (async () => {
     try {
@@ -172,7 +187,7 @@ export async function pull(months?: string[]): Promise<void> {
 
 // Send queued changes. Items that the server refuses as invalid are dropped so the queue cannot jam.
 export async function flush(): Promise<void> {
-  if (available === false || flushing) return;
+  if ((available === false && offReason === 'no-api') || flushing) return;
   flushing = true;
   try {
     let outbox = read<OutboxEntry[]>(OUTBOX_KEY, []);

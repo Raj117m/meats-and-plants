@@ -4,8 +4,19 @@
 // as environment variables when the store is connected to this project; nothing is typed by hand.
 import crypto from 'node:crypto';
 
-const STORE_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const STORE_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+// Vercel may add a custom prefix to the store's variable names (e.g. STORAGE_KV_REST_API_URL), so look for any match.
+function findEnv(suffixes, avoid) {
+  const keys = Object.keys(process.env);
+  for (const suf of suffixes) {
+    const k = keys.find((x) => x.endsWith(suf) && !(avoid && x.includes(avoid)) && process.env[x]);
+    if (k) return { key: k, value: process.env[k] };
+  }
+  return { key: null, value: '' };
+}
+const URL_ENV = findEnv(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL', 'REDIS_REST_URL']);
+const TOKEN_ENV = findEnv(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN', 'REDIS_REST_TOKEN'], 'READ_ONLY');
+const STORE_URL = URL_ENV.value;
+const STORE_TOKEN = TOKEN_ENV.value;
 const P = 'mp:';
 const DEFAULT_PASSWORD = process.env.OWNER_PASSWORD || 'meats2026';
 const SESSION_DAYS = 30;
@@ -165,6 +176,24 @@ async function readAll(owner, months) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'GET' && req.query && req.query.health === '1') {
+    // Names only, never values: shows whether this deployment can see the store.
+    let ping = null;
+    if (STORE_URL && STORE_TOKEN) {
+      try {
+        ping = (await store([['PING']]))[0];
+      } catch (e) {
+        ping = 'error: ' + String(e.message || e).slice(0, 80);
+      }
+    }
+    return res.json({
+      store: Boolean(STORE_URL && STORE_TOKEN),
+      urlVar: URL_ENV.key,
+      tokenVar: TOKEN_ENV.key,
+      ping,
+      redisLikeVars: Object.keys(process.env).filter((k) => /KV|REDIS|UPSTASH/.test(k))
+    });
+  }
   if (!STORE_URL || !STORE_TOKEN) {
     return res.status(503).json({ error: 'Shared store not connected yet', setup: true });
   }
