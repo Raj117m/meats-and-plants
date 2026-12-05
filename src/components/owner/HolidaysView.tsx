@@ -7,7 +7,7 @@ import { Plus, Edit2, Trash2, Calendar as CalendarIcon, List, X, Check } from 'l
 export const HolidaysView: React.FC = () => {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedYear, setSelectedYear] = useState('2026');
+  const [selectedYear, setSelectedYear] = useState(getCurrentMonthStr().slice(0, 4));
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('list');
 
   // Modal State

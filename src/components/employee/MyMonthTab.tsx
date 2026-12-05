@@ -15,8 +15,8 @@ import {
 
 export const MyMonthTab: React.FC = () => {
   const { currentStaff } = useAuth();
-  const [currentYear, setCurrentYear] = useState(2026);
-  const [currentMonthNum, setCurrentMonthNum] = useState(11); // 1-based (11 = Nov)
+  const [currentYear, setCurrentYear] = useState(() => Number(getCurrentMonthStr().slice(0, 4)));
+  const [currentMonthNum, setCurrentMonthNum] = useState(() => Number(getCurrentMonthStr().slice(5, 7))); // 1-based
   const [payrollData, setPayrollData] = useState<PayrollEmployee | null>(null);
   const [daysMap, setDaysMap] = useState<Record<string, DayRecord>>({});
   const [pendingLeaves, setPendingLeaves] = useState<LeaveRequest[]>([]);
@@ -77,8 +77,8 @@ export const MyMonthTab: React.FC = () => {
   };
 
   const handleJumpToToday = () => {
-    setCurrentYear(2026);
-    setCurrentMonthNum(11);
+    setCurrentYear(Number(getCurrentMonthStr().slice(0, 4)));
+    setCurrentMonthNum(Number(getCurrentMonthStr().slice(5, 7)));
   };
 
   const monthNames = [
@@ -148,7 +148,7 @@ export const MyMonthTab: React.FC = () => {
             <ChevronRight size={16} />
           </button>
 
-          {(currentYear !== 2026 || currentMonthNum !== 11) && (
+          {(monthStr !== getCurrentMonthStr()) && (
             <button
               onClick={handleJumpToToday}
               className="ml-1 px-2 py-0.5 rounded-md bg-[#F2F2EF] text-[#0A0A0A] text-[10px] font-semibold"

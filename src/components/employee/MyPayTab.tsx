@@ -225,7 +225,7 @@ export const MyPayTab: React.FC = () => {
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#6B6B66]">
             Monthly Attendance Dots
           </h3>
-          <span className="text-[11px] text-[#6B6B66]">Nov 2026</span>
+          <span className="text-[11px] text-[#6B6B66]">{monthLabel}</span>
         </div>
 
         {/* 7-column calendar grid */}
