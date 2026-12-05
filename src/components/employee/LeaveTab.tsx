@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { LeaveRequest } from '../../types';
 import { Plus, X, Calendar as CalendarIcon, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { useSyncRefresh } from '../../utils/useSyncRefresh';
 
 export const LeaveTab: React.FC = () => {
   const { currentStaff } = useAuth();
@@ -17,10 +18,11 @@ export const LeaveTab: React.FC = () => {
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchLeaves = async () => {
+  // silent: refresh in place, without the loading spinner
+  const fetchLeaves = async (silent = false) => {
     if (!currentStaff?.id) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [reqList, payroll] = await Promise.all([
         api.getLeaveRequests(currentStaff.id),
         api.getMonthPayroll(getCurrentMonthStr())
@@ -37,6 +39,7 @@ export const LeaveTab: React.FC = () => {
       setLoading(false);
     }
   };
+  useSyncRefresh(() => fetchLeaves(true));
 
   useEffect(() => {
     fetchLeaves();

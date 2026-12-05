@@ -7,7 +7,7 @@ import { StaffMapCard } from './StaffMapCard';
 import { PunchFixModal } from './PunchFixModal';
 import { RulesModal } from '../common/RulesModal';
 import { formatTime12, formatCountdown, formatDuration } from '../../utils/time';
-import { formatDistance, calculateDistanceMeters } from '../../utils/geo';
+import { formatDistance, checkAtCafe } from '../../utils/geo';
 import { breakLabel, hhmmTo12, shiftLengthMinutes } from '../../utils/staffSchedule';
 import {
   Coffee,
@@ -21,6 +21,7 @@ import {
   RefreshCw,
   CheckCircle2
 } from 'lucide-react';
+import { useSyncRefresh } from '../../utils/useSyncRefresh';
 
 interface TodayTabProps {
   onRefreshNeeded?: () => void;
@@ -36,7 +37,6 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
     isLocating,
     locatingAccuracy,
     refreshLocation,
-    requestLiveLocation,
     setShowHelpModal
   } = useLocation();
 
@@ -62,6 +62,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
       console.error('Failed to fetch today state:', err);
     }
   };
+  useSyncRefresh(() => fetchState());
 
   useEffect(() => {
     fetchState();
@@ -110,31 +111,23 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
     return () => clearInterval(timer);
   }, [dayState?.shiftStart, dayState?.breakStart, dayState?.breakEnd, dayState?.status]);
 
-  // Section 1: Verify location with a strict 15s timeout
-  const verifyLocationWithTimeout = async (): Promise<{ lat: number; lng: number; accuracy: number }> => {
-    if (userLocation && userLocation.accuracy <= 150) {
-      return userLocation;
+  // A new GPS reading at the moment of the tap, never a saved one. Throws unless the phone is at the café.
+  const readLocationAtCafe = async (what: string) => {
+    const pos = await refreshLocation();
+    if (!pos) {
+      setShowHelpModal(true);
+      throw new Error('Could not read your location. Allow location, step near a window and try again.');
     }
-
-    return new Promise((resolve, reject) => {
-      const timeoutId = setTimeout(() => {
-        reject(new Error('GPS signal timeout (15s). Step near a window or check location permission.'));
-      }, 15000);
-
-      requestLiveLocation()
-        .then((res) => {
-          clearTimeout(timeoutId);
-          if (res.success && res.coords) {
-            resolve({ lat: res.coords.lat, lng: res.coords.lng, accuracy: res.coords.accuracy || 20 });
-          } else {
-            reject(new Error(res.error || 'Could not access GPS location.'));
-          }
-        })
-        .catch((err) => {
-          clearTimeout(timeoutId);
-          reject(err);
-        });
-    });
+    const check = checkAtCafe(pos, storeCoords);
+    if (check.weak) {
+      throw new Error(`Weak GPS signal (±${Math.round(pos.accuracy)}m). Step near a window and try again.`);
+    }
+    if (!check.ok) {
+      throw new Error(
+        `📍 You are ${formatDistance(check.distance)} from Meats & Plants Thane. Must be inside the café zone (${storeCoords.radius}m) to ${what}.`
+      );
+    }
+    return pos;
   };
 
   const handleStartShift = async () => {
@@ -142,17 +135,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
     setErrorMessage(null);
 
     try {
-      const pos = await verifyLocationWithTimeout();
-      const dist = calculateDistanceMeters(pos.lat, pos.lng, storeCoords.lat, storeCoords.lng);
-      const effectiveDist = dist - Math.min(pos.accuracy || 0, 50);
-
-      const isStoreAtHiranandani = Math.abs(storeCoords.lat - 19.2584498) < 0.005 && Math.abs(storeCoords.lng - 72.977272) < 0.005;
-      const isInsideHiranandaniBox = isStoreAtHiranandani && (pos.lat >= 19.2550 && pos.lat <= 19.2630 && pos.lng >= 72.9730 && pos.lng <= 72.9820);
-
-      if (!isInsideHiranandaniBox && effectiveDist > storeCoords.radius && dist > storeCoords.radius) {
-        setErrorMessage(`📍 You are ${formatDistance(dist)} from Meats & Plants Thane. Must be inside the café zone (${storeCoords.radius}m) to start shift.`);
-        return;
-      }
+      const pos = await readLocationAtCafe('start shift');
 
       const res = await api.submitPunch({
         employeeId: currentStaff!.id,
@@ -181,17 +164,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
     setErrorMessage(null);
 
     try {
-      const pos = await verifyLocationWithTimeout();
-      const dist = calculateDistanceMeters(pos.lat, pos.lng, storeCoords.lat, storeCoords.lng);
-      const effectiveDist = dist - Math.min(pos.accuracy || 0, 50);
-
-      const isStoreAtHiranandani = Math.abs(storeCoords.lat - 19.2584498) < 0.005 && Math.abs(storeCoords.lng - 72.977272) < 0.005;
-      const isInsideHiranandaniBox = isStoreAtHiranandani && (pos.lat >= 19.2550 && pos.lat <= 19.2630 && pos.lng >= 72.9730 && pos.lng <= 72.9820);
-
-      if (!isInsideHiranandaniBox && effectiveDist > storeCoords.radius && dist > storeCoords.radius) {
-        setErrorMessage(`📍 You are ${formatDistance(dist)} away from Meats & Plants Thane. Must be inside to start break.`);
-        return;
-      }
+      const pos = await readLocationAtCafe('start break');
 
       const res = await api.submitPunch({
         employeeId: currentStaff!.id,
@@ -303,6 +276,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
               {dayState?.scheduledStart && dayState?.scheduledEnd && (
                 <> · Shift {hhmmTo12(dayState.scheduledStart)} – {hhmmTo12(dayState.scheduledEnd)}</>
               )}
+              {dayState?.scheduledBreakStart && <> · Break {hhmmTo12(dayState.scheduledBreakStart)}</>}
             </div>
           </div>
         </div>

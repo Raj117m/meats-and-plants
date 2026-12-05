@@ -354,6 +354,17 @@ export default async function handler(req, res) {
       if (owner) return res.json({ success: true, owner: true });
       const id = Number(body.employee_id);
       if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: 'Invalid staff' });
+      // A phone that was already signed in only gets checked, never tied again: after the owner
+      // resets it, it has to be signed out instead of quietly taking the name back.
+      if (body.remembered) {
+        const [raw] = await store([['HGET', `${P}devices`, String(id)]]);
+        let rec = null;
+        try {
+          rec = raw ? JSON.parse(raw) : null;
+        } catch {}
+        if (rec && rec.device === deviceOf(req)) return res.json({ success: true });
+        return res.status(409).json({ error: 'This phone was signed out by the owner. Pick your own name again.', locked: true });
+      }
       const why = await claimFor(id, deviceOf(req));
       if (why) return res.status(409).json({ error: why, locked: true });
       return res.json({ success: true });

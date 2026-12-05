@@ -75,10 +75,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // A remembered staff member stays signed in, unless the owner has since reset this phone.
+  const checkRememberedPhone = async () => {
+    const savedId = Number(localStorage.getItem('mp_remembered_staff_id') || 0);
+    if (!savedId) return;
+    const res = await claimDevice(savedId, true);
+    if (!res.ok && Number(localStorage.getItem('mp_remembered_staff_id') || 0) === savedId) {
+      lockOut(res.message || '');
+    }
+  };
+
   useEffect(() => {
     refreshEmployees();
     // When another phone changes the staff list, show it here too.
-    const onSync = () => refreshEmployees();
+    const onSync = () => {
+      refreshEmployees();
+      checkRememberedPhone();
+    };
     window.addEventListener('mp-sync', onSync);
     // With the shared store, the owner must have a server login; an old local-only login is cleared.
     const onLocked = (e: Event) => lockOut(String((e as CustomEvent).detail || ''));
@@ -89,12 +102,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsOwnerAuthenticated(false);
         setRole('staff');
       }
-      // A remembered staff member stays signed in; check this phone is still the one set up for them.
-      const savedId = Number(localStorage.getItem('mp_remembered_staff_id') || 0);
-      if (savedId) {
-        const res = await claimDevice(savedId);
-        if (!res.ok) lockOut(res.message || '');
-      }
+      await checkRememberedPhone();
     });
     return () => {
       window.removeEventListener('mp-sync', onSync);

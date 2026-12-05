@@ -169,7 +169,7 @@ export const StaffNamePicker: React.FC = () => {
       {/* Subtle Footer Note */}
       <div className="text-center pt-2">
         <p className="text-[11px] text-[#6E6E6A]">
-          Meats &amp; Plants · 10 Active Staff Members
+          Meats &amp; Plants · {staffList.length} Active Staff Members
         </p>
       </div>
     </div>

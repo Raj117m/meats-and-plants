@@ -51,6 +51,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
   const [editShiftEnd, setEditShiftEnd] = useState('00:00');
   const [editHasBreak, setEditHasBreak] = useState(true);
   const [editBreakMinutes, setEditBreakMinutes] = useState(180);
+  const [editBreakStart, setEditBreakStart] = useState('');
   const [shopSettings, setShopSettings] = useState<Settings>(DEFAULT_SETTINGS);
 
   // Add staff modal
@@ -65,6 +66,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
   const [newShiftEnd, setNewShiftEnd] = useState('00:00');
   const [newHasBreak, setNewHasBreak] = useState(true);
   const [newBreakMinutes, setNewBreakMinutes] = useState(180);
+  const [newBreakStart, setNewBreakStart] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
@@ -107,6 +109,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     setNewShiftEnd(shopSettings.shift_end || '00:00');
     setNewHasBreak(true);
     setNewBreakMinutes(shopSettings.break_length_minutes || 180);
+    setNewBreakStart('');
     setAddModalOpen(true);
   };
 
@@ -187,7 +190,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     setEditPin(emp.pin);
     setEditPayType(emp.pay_type || 'monthly');
     setEditDailyWage(emp.daily_wage || Math.round(emp.monthly_salary / 30));
-    setEditMonthlySalary(emp.monthly_salary || 18000);
+    setEditMonthlySalary(emp.monthly_salary || 0);
     setEditActive(emp.is_active);
     const sh = shiftFor(emp, shopSettings);
     const br = breakFor(emp, shopSettings);
@@ -195,6 +198,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     setEditShiftEnd(sh.end);
     setEditHasBreak(br.allowed);
     setEditBreakMinutes(br.allowed ? br.minutes : shopSettings.break_length_minutes || 180);
+    setEditBreakStart(emp.break_start || '');
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -214,7 +218,8 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         shift_start: editShiftStart,
         shift_end: editShiftEnd,
         has_break: editHasBreak ? 1 : 0,
-        break_minutes: Number(editBreakMinutes) || 0
+        break_minutes: Number(editBreakMinutes) || 0,
+        break_start: editBreakStart
       });
       setEditingEmp(null);
       onStaffChanged();
@@ -243,7 +248,8 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         shift_start: newShiftStart,
         shift_end: newShiftEnd,
         has_break: newHasBreak ? 1 : 0,
-        break_minutes: Number(newBreakMinutes) || 0
+        break_minutes: Number(newBreakMinutes) || 0,
+        break_start: newBreakStart
       });
       setAddModalOpen(false);
       setNewName('');
@@ -309,7 +315,9 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     hasBreak: boolean,
     setHasBreak: (v: boolean) => void,
     breakMinutes: number,
-    setBreakMinutes: (v: number) => void
+    setBreakMinutes: (v: number) => void,
+    breakStart: string,
+    setBreakStart: (v: string) => void
   ) => (
     <div className="p-3.5 rounded-2xl bg-[#F6F2EA] space-y-3 border border-[#ECE7DF]">
       <div className="flex items-center gap-1.5 font-bold text-[#22201C]">
@@ -342,48 +350,45 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         Late is counted from this person's own start time, after the {shopSettings.grace_minutes || 15}-minute grace.
       </p>
 
-      <div className="pt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-3">
+      <label className="pt-2 border-t border-[#ECE7DF] flex items-center gap-3 min-h-[44px] cursor-pointer">
+        <input
+          type="checkbox"
+          checked={hasBreak}
+          onChange={(e) => setHasBreak(e.target.checked)}
+          className="w-5 h-5 accent-[#2F7D4F] cursor-pointer"
+        />
         <span className="flex items-center gap-1.5 font-bold text-[#22201C]">
           <Coffee size={13} />
-          <span>Break</span>
+          <span>This person gets a break</span>
         </span>
-        <div className="flex bg-white p-0.5 rounded-xl border border-[#ECE7DF]">
-          <button
-            type="button"
-            onClick={() => setHasBreak(true)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              hasBreak ? 'bg-[#2F7D4F] text-white shadow-xs' : 'text-[#7A746A]'
-            }`}
-          >
-            Gets a break
-          </button>
-          <button
-            type="button"
-            onClick={() => setHasBreak(false)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              !hasBreak ? 'bg-[#2F7D4F] text-white shadow-xs' : 'text-[#7A746A]'
-            }`}
-          >
-            No break
-          </button>
-        </div>
-      </div>
+      </label>
       {hasBreak && (
-        <div>
-          <label className="block text-[11px] font-semibold text-[#7A746A] mb-1">Break length</label>
-          <select
-            value={breakMinutes}
-            onChange={(e) => setBreakMinutes(Number(e.target.value))}
-            className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] font-bold text-sm"
-          >
-            {Array.from(new Set([15, 30, 45, 60, 90, 120, 150, 180, 240, breakMinutes]))
-              .sort((a, b) => a - b)
-              .map((m) => (
-                <option key={m} value={m}>
-                  {breakLabel(m)}
-                </option>
-              ))}
-          </select>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-semibold text-[#7A746A] mb-1">Break starts at</label>
+            <input
+              type="time"
+              value={breakStart}
+              onChange={(e) => setBreakStart(e.target.value)}
+              className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] font-bold text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-[#7A746A] mb-1">Break length</label>
+            <select
+              value={breakMinutes}
+              onChange={(e) => setBreakMinutes(Number(e.target.value))}
+              className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] font-bold text-sm"
+            >
+              {Array.from(new Set([15, 30, 45, 60, 90, 120, 150, 180, 240, breakMinutes]))
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {breakLabel(m)}
+                  </option>
+                ))}
+            </select>
+          </div>
         </div>
       )}
     </div>
@@ -541,7 +546,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                         <p className="text-[11px] text-[#7A746A] flex items-center gap-1">
                           <Clock size={11} />
                           <span>
-                            {hhmmTo12(sh.start)} – {hhmmTo12(sh.end)} · {br.allowed ? `${breakLabel(br.minutes)} break` : 'No break'}
+                            {hhmmTo12(sh.start)} – {hhmmTo12(sh.end)} · {br.allowed ? `${breakLabel(br.minutes)} break${br.start ? ` from ${hhmmTo12(br.start)}` : ''}` : 'No break'}
                           </span>
                         </p>
                       );
@@ -958,7 +963,9 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 editHasBreak,
                 setEditHasBreak,
                 editBreakMinutes,
-                setEditBreakMinutes
+                setEditBreakMinutes,
+                editBreakStart,
+                setEditBreakStart
               )}
 
               {/* Active Status */}
@@ -1113,7 +1120,9 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 newHasBreak,
                 setNewHasBreak,
                 newBreakMinutes,
-                setNewBreakMinutes
+                setNewBreakMinutes,
+                newBreakStart,
+                setNewBreakStart
               )}
 
               <div className="pt-2 flex items-center justify-end gap-2">

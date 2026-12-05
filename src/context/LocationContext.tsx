@@ -1,13 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api } from '../api';
-import {
-  calculateDistanceMeters,
-  formatDistance,
-  getAccuratePosition,
-  evaluateGeofenceRule,
-  type GeoPosition,
-  type MockGeoMode
-} from '../utils/geo';
+import { formatDistance, getAccuratePosition, evaluateGeofenceRule, type GeoPosition, type MockGeoMode, checkAtCafe } from '../utils/geo';
 
 export type { MockGeoMode };
 
@@ -182,26 +175,10 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   let isWeakGps = false;
 
   if (userLocation && permissionStatus === 'granted') {
-    distanceM = calculateDistanceMeters(
-      userLocation.lat,
-      userLocation.lng,
-      storeCoords.lat,
-      storeCoords.lng
-    );
-    const accuracy = userLocation.accuracy || 0;
-    isWeakGps = accuracy > 150;
-    const effectiveDistance = distanceM - Math.min(accuracy, 50);
-
-    // Hiranandani Estate, Thane West perimeter
-    const isStoreAtHiranandani = Math.abs(storeCoords.lat - 19.2584498) < 0.005 && Math.abs(storeCoords.lng - 72.977272) < 0.005;
-    const isInsideHiranandaniBox = isStoreAtHiranandani && (
-      userLocation.lat >= 19.2550 &&
-      userLocation.lat <= 19.2630 &&
-      userLocation.lng >= 72.9730 &&
-      userLocation.lng <= 72.9820
-    );
-
-    isInsideGeofence = isInsideHiranandaniBox || effectiveDistance <= storeCoords.radius || distanceM <= storeCoords.radius;
+    const check = checkAtCafe(userLocation, storeCoords);
+    distanceM = check.distance;
+    isWeakGps = check.weak;
+    isInsideGeofence = check.ok;
   }
 
   let statusPillState: 'green' | 'red' | 'grey' = 'grey';

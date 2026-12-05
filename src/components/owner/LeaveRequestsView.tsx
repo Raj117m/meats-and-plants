@@ -13,6 +13,7 @@ import {
   User,
   Filter
 } from 'lucide-react';
+import { useSyncRefresh } from '../../utils/useSyncRefresh';
 
 interface LeaveRequestsViewProps {
   onRequestProcessed?: () => void;
@@ -24,9 +25,10 @@ export const LeaveRequestsView: React.FC<LeaveRequestsViewProps> = ({ onRequestP
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'reviewed'>('pending');
 
-  const fetchRequests = async () => {
+  // silent: refresh in place, without the loading spinner
+  const fetchRequests = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const list = await api.getLeaveRequests();
       setRequests(list);
     } catch (err) {
@@ -35,6 +37,7 @@ export const LeaveRequestsView: React.FC<LeaveRequestsViewProps> = ({ onRequestP
       setLoading(false);
     }
   };
+  useSyncRefresh(() => fetchRequests(true));
 
   useEffect(() => {
     fetchRequests();

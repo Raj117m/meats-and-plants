@@ -20,6 +20,7 @@ const DEVICE_KEY = 'mp_device_id';
 const DEVICES_KEY = 'mp_devices_store';
 const ENDPOINT = '/api/sync';
 const POLL_MS = 20000;
+const STAFF_POLL_MS = 8000;
 
 interface OutboxEntry {
   collection: Collection;
@@ -279,10 +280,11 @@ function seedFromThisPhone() {
 // Ties this phone to a staff member. ok is false only when the server says another phone has them
 // (or this phone belongs to someone else). With no connection the phone is let in; the server checks
 // again when the punches are sent.
-export async function claimDevice(employeeId: number): Promise<{ ok: boolean; message?: string }> {
+// remembered = the phone is already signed in: only check it, do not tie it again.
+export async function claimDevice(employeeId: number, remembered = false): Promise<{ ok: boolean; message?: string }> {
   if (available === false && offReason === 'no-api') return { ok: true };
   try {
-    await call('POST', '', { action: 'claim', employee_id: employeeId });
+    await call('POST', '', { action: 'claim', employee_id: employeeId, remembered });
     return { ok: true };
   } catch (err: any) {
     if (err?.status === 409) return { ok: false, message: err.message };
@@ -335,12 +337,14 @@ export function startSync() {
   if (started || typeof window === 'undefined') return;
   started = true;
   pull().then(() => flush());
-  setInterval(() => {
+  const tick = () => {
+    setTimeout(tick, ownerToken() ? POLL_MS : STAFF_POLL_MS);
     if (document.visibilityState === 'visible') {
       flush();
       pull();
     }
-  }, POLL_MS);
+  };
+  setTimeout(tick, STAFF_POLL_MS);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       flush();

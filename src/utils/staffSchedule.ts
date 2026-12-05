@@ -12,11 +12,11 @@ export function shiftFor(emp: EmpLike, settings: SettingsLike): { start: string;
 }
 
 // Whether this person gets a break, and how long it is.
-export function breakFor(emp: EmpLike, settings: SettingsLike): { allowed: boolean; minutes: number } {
+export function breakFor(emp: EmpLike, settings: SettingsLike): { allowed: boolean; minutes: number; start: string } {
   const allowed = !(emp && emp.has_break !== undefined && emp.has_break !== null && Number(emp.has_break) === 0);
   const own = emp && Number(emp.break_minutes) > 0 ? Number(emp.break_minutes) : 0;
   const minutes = own || (settings && settings.break_length_minutes) || 180;
-  return { allowed, minutes: allowed ? minutes : 0 };
+  return { allowed, minutes: allowed ? minutes : 0, start: (allowed && emp && emp.break_start) || '' };
 }
 
 export function hhmmToMinutes(hhmm: string): number {

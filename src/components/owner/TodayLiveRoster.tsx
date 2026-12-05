@@ -21,6 +21,7 @@ import {
   MapPin,
   Download
 } from 'lucide-react';
+import { useSyncRefresh } from '../../utils/useSyncRefresh';
 
 interface TodayLiveRosterProps {
   employees: Employee[];
@@ -58,6 +59,7 @@ export const TodayLiveRoster: React.FC<TodayLiveRosterProps> = ({ employees }) =
       if (showRefresh) setTimeout(() => setIsRefreshing(false), 500);
     }
   };
+  useSyncRefresh(() => fetchRoster());
 
   useEffect(() => {
     fetchRoster();

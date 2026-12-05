@@ -255,3 +255,16 @@ export function evaluateGeofenceRule(distanceM: number, accuracy: number, radius
     isEdge
   };
 }
+
+/**
+ * The one check for "is this phone at the café": a good enough GPS fix inside the radius
+ * set by the owner, allowing up to 50 m of GPS error.
+ */
+export function checkAtCafe(
+  pos: { lat: number; lng: number; accuracy?: number },
+  cafe: { lat: number; lng: number; radius: number }
+) {
+  const distance = calculateDistanceMeters(pos.lat, pos.lng, cafe.lat, cafe.lng);
+  const rule = evaluateGeofenceRule(distance, pos.accuracy || 0, cafe.radius);
+  return { ok: rule.isAllowed && !rule.isWeakSignal, weak: rule.isWeakSignal, distance };
+}

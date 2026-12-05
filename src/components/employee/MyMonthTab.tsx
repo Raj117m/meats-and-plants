@@ -12,6 +12,7 @@ import {
   Sparkles,
   Info
 } from 'lucide-react';
+import { useSyncRefresh } from '../../utils/useSyncRefresh';
 
 export const MyMonthTab: React.FC = () => {
   const { currentStaff } = useAuth();
@@ -30,10 +31,11 @@ export const MyMonthTab: React.FC = () => {
 
   const monthStr = `${currentYear}-${String(currentMonthNum).padStart(2, '0')}`;
 
-  const fetchMonthData = async () => {
+  // silent: refresh in place, without the loading spinner
+  const fetchMonthData = async (silent = false) => {
     if (!currentStaff?.id) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [payRes, attRes, holRes] = await Promise.all([
         api.getMonthPayroll(monthStr),
         api.getMonthAttendance(monthStr),
@@ -53,6 +55,7 @@ export const MyMonthTab: React.FC = () => {
       setLoading(false);
     }
   };
+  useSyncRefresh(() => fetchMonthData(true));
 
   useEffect(() => {
     fetchMonthData();

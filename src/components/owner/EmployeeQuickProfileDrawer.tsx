@@ -38,8 +38,8 @@ export const EmployeeQuickProfileDrawer: React.FC<EmployeeQuickProfileDrawerProp
 
   // Editable pay contract state
   const [payType, setPayType] = useState<'monthly' | 'daily'>(employee.pay_type || 'monthly');
-  const [dailyWage, setDailyWage] = useState<number>(employee.daily_wage || 600);
-  const [monthlySalary, setMonthlySalary] = useState<number>(employee.monthly_salary || 18000);
+  const [dailyWage, setDailyWage] = useState<number>(employee.daily_wage || 0);
+  const [monthlySalary, setMonthlySalary] = useState<number>(employee.monthly_salary || 0);
   const [isSavingPay, setIsSavingPay] = useState(false);
   const [paySavedSuccess, setPaySavedSuccess] = useState(false);
 
@@ -52,8 +52,8 @@ export const EmployeeQuickProfileDrawer: React.FC<EmployeeQuickProfileDrawerProp
 
   useEffect(() => {
     setPayType(employee.pay_type || 'monthly');
-    setDailyWage(employee.daily_wage || 600);
-    setMonthlySalary(employee.monthly_salary || 18000);
+    setDailyWage(employee.daily_wage || 0);
+    setMonthlySalary(employee.monthly_salary || 0);
     setAvailableBreaks(employee.breakBank?.available ?? 0);
 
     const loadProfileData = async () => {

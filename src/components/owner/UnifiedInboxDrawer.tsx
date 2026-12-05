@@ -3,6 +3,7 @@ import { api } from '../../api';
 import { UnifiedInboxResponse } from '../../types';
 import { formatDateReadable, formatTime12 } from '../../utils/time';
 import { X, Check, CheckCircle2, Clock, Calendar, AlertCircle, Sparkles, Inbox } from 'lucide-react';
+import { useSyncRefresh } from '../../utils/useSyncRefresh';
 
 interface UnifiedInboxDrawerProps {
   isOpen: boolean;
@@ -19,9 +20,10 @@ export const UnifiedInboxDrawer: React.FC<UnifiedInboxDrawerProps> = ({
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
 
-  const fetchInbox = async () => {
+  // silent: refresh in place, without the loading spinner
+  const fetchInbox = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.getInbox();
       setData(res);
     } catch (err) {
@@ -30,6 +32,7 @@ export const UnifiedInboxDrawer: React.FC<UnifiedInboxDrawerProps> = ({
       setLoading(false);
     }
   };
+  useSyncRefresh(() => fetchInbox(true));
 
   useEffect(() => {
     if (isOpen) {

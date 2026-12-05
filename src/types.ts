@@ -20,6 +20,7 @@ export interface Employee {
   shift_end?: string | null;
   has_break?: number; // 1 = gets a break, 0 = no break
   break_minutes?: number | null;
+  break_start?: string | null; // 'HH:MM', when this person's break usually begins
   is_deleted?: number;
   breakBank?: {
     totalSkipped: number;
@@ -122,6 +123,7 @@ export interface DayState {
   breakSkipped: boolean;
   breakAllowed?: boolean;
   breakMinutes?: number;
+  scheduledBreakStart?: string;
   scheduledStart?: string;
   scheduledEnd?: string;
   employee?: Employee;

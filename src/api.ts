@@ -269,6 +269,7 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
     breakSkipped: Boolean(checkOut && !bStart && brk.allowed),
     breakAllowed: brk.allowed,
     breakMinutes: brk.minutes,
+    scheduledBreakStart: brk.start,
     scheduledStart: shift.start,
     scheduledEnd: shift.end,
     employee: emp,
