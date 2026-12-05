@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../api';
+import { isShared, downloadBackup } from '../../sync';
 import { Settings } from '../../types';
 import { CafeLocationPicker } from '../common/CafeLocationPicker';
 import {
@@ -379,6 +380,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
               <KeyRound size={12} className="text-[#7A746A]" />
               <span>Change Password</span>
             </button>
+            {isShared() && (
+              <button
+                type="button"
+                onClick={() => downloadBackup().catch((e) => alert(e.message || 'Backup failed'))}
+                className="px-3 py-1 rounded-xl bg-[#F6F2EA] hover:bg-[#EBE6DC] text-xs font-bold text-[#22201C] border border-[#ECE7DF] cursor-pointer"
+              >
+                Download backup
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -441,7 +451,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
                   type="password"
                   value={currentPw}
                   onChange={(e) => setCurrentPw(e.target.value)}
-                  placeholder="meats2026"
+                  placeholder="Current password"
                   required
                   className="w-full px-3 py-2 rounded-xl bg-[#F6F2EA] border border-[#ECE7DF]"
                 />
@@ -455,9 +465,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
                   type="password"
                   value={newPw}
                   onChange={(e) => setNewPw(e.target.value)}
-                  placeholder="Min 4 characters"
+                  placeholder="At least 6 characters"
                   required
-                  minLength={4}
+                  minLength={6}
                   className="w-full px-3 py-2 rounded-xl bg-[#F6F2EA] border border-[#ECE7DF]"
                 />
               </div>

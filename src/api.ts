@@ -15,7 +15,12 @@ import {
 import { DEFAULT_STAFF, DEFAULT_SETTINGS, DEFAULT_HOLIDAYS } from './data/defaultStaff';
 import { shiftFor, breakFor } from './utils/staffSchedule';
 
+import * as sync from './sync';
+
 const API_BASE = '/api';
+// The old Express server is not used: every phone works from its own copy and shares changes
+// through the store on Vercel (see sync.ts). Calls to the old server go straight to the local path.
+const fetch = (..._args: any[]): Promise<Response> => Promise.reject(new Error('Local mode'));
 const PUNCHES_STORAGE_KEY = 'mp_punches_store';
 
 // One-time switch from the trial version to production: clear trial punches and simulator
@@ -61,6 +66,30 @@ function saveLocalEmployees(list: Employee[]) {
   try {
     localStorage.setItem(EMPLOYEES_STORAGE_KEY, JSON.stringify(list));
   } catch {}
+}
+
+const LEAVES_STORAGE_KEY = 'mp_leaves_store';
+const PUNCHREQ_STORAGE_KEY = 'mp_punchreq_store';
+
+function readList(key: string): any[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+function writeList(key: string, list: any[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {}
+}
+function withNames(req: any) {
+  const emp = getLocalEmployees(true).find((e) => e.id === req.employee_id);
+  return { ...req, employee_name: emp?.name || 'Staff', employee_role: emp?.role || '', employee_phone: emp?.phone || '' };
+}
+function newId(): number {
+  return Date.now() * 100 + Math.floor(Math.random() * 100);
 }
 
 function getLocalSettings(): Settings {
@@ -128,6 +157,18 @@ function computeLocalMonthDayMap(month: string): Record<string, DayRecord> {
 }
 
 export const getCurrentMonthStr = (): string => getTodayDateStr().slice(0, 7);
+
+// The shared store sends this month and last month by default; older months are fetched when opened.
+const loadedMonths = new Set<string>();
+async function loadMonthIfOld(month: string) {
+  const cur = getCurrentMonthStr();
+  const [y, m] = cur.split('-').map(Number);
+  const prev = new Date(y, m - 2, 1);
+  const prevStr = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+  if (month === cur || month === prevStr || loadedMonths.has(month) || !sync.isShared()) return;
+  loadedMonths.add(month);
+  await sync.pull([month]);
+}
 
 export const getTodayDateStr = (): string => {
   const d = new Date();
@@ -335,6 +376,7 @@ export const api = {
     } catch {
       const next = { ...getLocalSettings(), ...data } as Settings;
       saveLocalSettings(next);
+      sync.share('settings', next);
       return next;
     }
   },
@@ -423,15 +465,24 @@ export const api = {
 
   // Owner Auth
   async changeOwnerPassword(currentPassword: string, newPassword: string): Promise<{ success: boolean }> {
-    const res = await fetch(`${API_BASE}/settings/owner-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ currentPassword, newPassword })
-    });
-    return handleResponse(res);
+    if (sync.isShared()) {
+      await sync.changePassword(currentPassword, newPassword);
+      return { success: true };
+    }
+    const settings = getLocalSettings();
+    if (currentPassword !== settings.owner_password) throw new Error('Current password is wrong');
+    saveLocalSettings({ ...settings, owner_password: newPassword });
+    return { success: true };
   },
 
   async ownerLogin(password: string): Promise<{ authenticated: boolean; user: any }> {
+    // With the shared store the password is checked on the server, never on the phone.
+    const remote = await sync.ownerLogin(password);
+    if (remote.shared) {
+      return remote.ok
+        ? { authenticated: true, user: { role: 'owner', name: getLocalSettings().owner_name } }
+        : { authenticated: false, user: null };
+    }
     try {
       const res = await fetch(`${API_BASE}/auth/owner-login`, {
         method: 'POST',
@@ -453,13 +504,13 @@ export const api = {
 
   // Employees
   async getEmployees(): Promise<Employee[]> {
-    try {
-      const res = await fetch(`${API_BASE}/employees`);
-      const emps = await handleResponse<Employee[]>(res);
-      return emps && emps.length > 0 ? emps.filter((e) => !e.is_deleted) : getLocalEmployees();
-    } catch {
-      return getLocalEmployees();
-    }
+    const leaves = readList(LEAVES_STORAGE_KEY).filter((l) => l.status === 'pending');
+    return getLocalEmployees().map((e) => ({
+      ...e,
+      pendingLeaves: leaves
+        .filter((l) => l.employee_id === e.id)
+        .sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)))
+    }));
   },
 
   async createEmployee(data: Partial<Employee>): Promise<Employee> {
@@ -489,6 +540,7 @@ export const api = {
         pendingLeaves: []
       } as Employee;
       saveLocalEmployees([...list, created]);
+      sync.share('employees', created);
       return created;
     }
   },
@@ -507,6 +559,7 @@ export const api = {
       if (!current) throw new Error('Staff member not found');
       const updated = { ...current, ...data, id } as Employee;
       saveLocalEmployees(list.map((e) => (e.id === id ? updated : e)));
+      sync.share('employees', updated);
       return updated;
     }
   },
@@ -519,7 +572,9 @@ export const api = {
     } catch {
       const list = getLocalEmployees(true);
       if (!list.some((e) => e.id === id)) throw new Error('Staff member not found');
-      saveLocalEmployees(list.map((e) => (e.id === id ? { ...e, is_deleted: 1, is_active: 0 } : e)));
+      const removed = { ...list.find((e) => e.id === id)!, is_deleted: 1, is_active: 0 };
+      saveLocalEmployees(list.map((e) => (e.id === id ? removed : e)));
+      sync.share('employees', removed);
       return { success: true };
     }
   },
@@ -601,7 +656,7 @@ export const api = {
       }
 
       const newPunch = {
-        id: Date.now(),
+        id: newId(),
         employee_id: empId,
         type: punchType,
         timestamp,
@@ -614,6 +669,7 @@ export const api = {
 
       punches.push(newPunch);
       saveLocalPunches(punches);
+      sync.share('punches', newPunch);
 
       const state = computeLocalDayState(empId, date);
       return {
@@ -648,21 +704,45 @@ export const api = {
     time: string;
     reason: string;
   }): Promise<{ success: boolean; requestId: number }> {
-    const res = await fetch(`${API_BASE}/punch-requests`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
+    const request = {
+      id: newId(),
+      employee_id: payload.employee_id,
+      type: payload.type,
+      date: payload.date,
+      time: payload.time,
+      reason: payload.reason || '',
+      status: 'pending',
+      created_at: new Date().toISOString()
+    };
+    writeList(PUNCHREQ_STORAGE_KEY, [...readList(PUNCHREQ_STORAGE_KEY), request]);
+    sync.share('punchRequests', request);
+    return { success: true, requestId: request.id };
   },
 
   async reviewPunchRequest(id: number, status: 'approved' | 'denied'): Promise<{ success: boolean }> {
-    const res = await fetch(`${API_BASE}/punch-requests/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status })
-    });
-    return handleResponse(res);
+    const list = readList(PUNCHREQ_STORAGE_KEY);
+    const req = list.find((r) => r.id === id);
+    if (!req) throw new Error('Request not found');
+    const updated = { ...req, status, reviewed_by: 'Owner', reviewed_at: new Date().toISOString() };
+    writeList(PUNCHREQ_STORAGE_KEY, list.map((r) => (r.id === id ? updated : r)));
+    sync.share('punchRequests', updated);
+    if (status === 'approved') {
+      // Add the punch the staff member asked for, at the date and time they gave.
+      const [y, m, d] = String(req.date).split('-').map(Number);
+      const [hh, mm] = String(req.time).split(':').map(Number);
+      const punch = {
+        id: newId(),
+        employee_id: req.employee_id,
+        type: req.type,
+        timestamp: new Date(y, m - 1, d, hh, mm).toISOString(),
+        date: req.date,
+        source: 'manual',
+        notes: `Approved fix request: ${req.reason || ''}`.slice(0, 300)
+      };
+      saveLocalPunches([...getLocalPunches(), punch]);
+      sync.share('punches', punch);
+    }
+    return { success: true };
   },
 
   // Unified Inbox
@@ -671,12 +751,14 @@ export const api = {
       const res = await fetch(`${API_BASE}/inbox`);
       return await handleResponse<UnifiedInboxResponse>(res);
     } catch {
+      const leaveRequests = readList(LEAVES_STORAGE_KEY).filter((l) => l.status === 'pending').map(withNames);
+      const punchRequests = readList(PUNCHREQ_STORAGE_KEY).filter((r) => r.status === 'pending').map(withNames);
       return {
-        totalCount: 0,
-        pendingPunchFixes: [],
-        pendingLeaves: [],
-        autoCheckoutsToReview: []
-      } as any;
+        totalCount: leaveRequests.length + punchRequests.length,
+        leaveRequests,
+        punchRequests,
+        autoCheckouts: []
+      };
     }
   },
 
@@ -695,6 +777,7 @@ export const api = {
     pendingLeaves?: LeaveRequest[];
     holidays?: Holiday[];
   }> {
+    await loadMonthIfOld(month);
     try {
       const res = await fetch(`${API_BASE}/attendance/month?month=${month}`);
       return await handleResponse(res);
@@ -734,6 +817,7 @@ export const api = {
 
   // Payroll (Section 8 Accounting Statement)
   async getMonthPayroll(month: string = getCurrentMonthStr()): Promise<PayrollMonthResponse> {
+    await loadMonthIfOld(month);
     try {
       const res = await fetch(`${API_BASE}/payroll/month?month=${month}`);
       return await handleResponse<PayrollMonthResponse>(res);
@@ -821,9 +905,10 @@ export const api = {
 
   // Leaves
   async getLeaveRequests(employeeId?: number): Promise<LeaveRequest[]> {
-    const url = employeeId ? `${API_BASE}/leave/requests?employee_id=${employeeId}` : `${API_BASE}/leave/requests`;
-    const res = await fetch(url);
-    return handleResponse<LeaveRequest[]>(res);
+    return readList(LEAVES_STORAGE_KEY)
+      .filter((l) => !employeeId || l.employee_id === employeeId)
+      .map(withNames)
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   },
 
   async submitLeaveRequest(payload: {
@@ -833,21 +918,37 @@ export const api = {
     reason?: string;
     is_paid?: boolean;
   }): Promise<{ success: boolean; requestId: number; isPaid: number; daysCount: number }> {
-    const res = await fetch(`${API_BASE}/leave/requests`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return handleResponse(res);
+    const start = new Date(`${payload.start_date}T00:00:00`);
+    const end = new Date(`${payload.end_date}T00:00:00`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+      throw new Error('Please pick a valid start and end date');
+    }
+    const daysCount = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+    const isPaid = payload.is_paid === false ? 0 : 1;
+    const request = {
+      id: newId(),
+      employee_id: payload.employee_id,
+      start_date: payload.start_date,
+      end_date: payload.end_date,
+      days_count: daysCount,
+      reason: payload.reason || '',
+      is_paid: isPaid,
+      status: 'pending',
+      created_at: new Date().toISOString()
+    };
+    writeList(LEAVES_STORAGE_KEY, [...readList(LEAVES_STORAGE_KEY), request]);
+    sync.share('leaveRequests', request);
+    return { success: true, requestId: request.id, isPaid, daysCount };
   },
 
   async reviewLeaveRequest(id: number, status: 'approved' | 'denied'): Promise<{ success: boolean }> {
-    const res = await fetch(`${API_BASE}/leave/requests/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status })
-    });
-    return handleResponse(res);
+    const list = readList(LEAVES_STORAGE_KEY);
+    const req = list.find((r) => r.id === id);
+    if (!req) throw new Error('Leave request not found');
+    const updated = { ...req, status, reviewed_by: 'Owner', reviewed_at: new Date().toISOString() };
+    writeList(LEAVES_STORAGE_KEY, list.map((r) => (r.id === id ? updated : r)));
+    sync.share('leaveRequests', updated);
+    return { success: true };
   },
 
   // Audit Log

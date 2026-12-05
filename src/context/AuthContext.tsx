@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Employee, Settings } from '../types';
 import { api } from '../api';
+import { ready, isShared, ownerToken, ownerLogout } from '../sync';
 import { DEFAULT_STAFF, DEFAULT_SETTINGS } from '../data/defaultStaff';
 
 interface AuthContextType {
@@ -66,6 +67,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     refreshEmployees();
+    // When another phone changes the staff list, show it here too.
+    const onSync = () => refreshEmployees();
+    window.addEventListener('mp-sync', onSync);
+    // With the shared store, the owner must have a server login; an old local-only login is cleared.
+    ready().then(() => {
+      if (isShared() && !ownerToken() && localStorage.getItem('mp_owner_authenticated') === 'true') {
+        localStorage.removeItem('mp_owner_authenticated');
+        setIsOwnerAuthenticated(false);
+        setRole('staff');
+      }
+    });
+    return () => window.removeEventListener('mp-sync', onSync);
   }, []);
 
   const selectStaff = (employee: Employee, rememberOnDevice: boolean) => {
@@ -100,6 +113,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logoutOwner = () => {
+    ownerLogout();
     setIsOwnerAuthenticated(false);
     localStorage.removeItem('mp_owner_authenticated');
     setRole('staff');
