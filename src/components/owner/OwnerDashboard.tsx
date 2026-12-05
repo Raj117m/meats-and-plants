@@ -182,7 +182,7 @@ export const OwnerDashboard: React.FC = () => {
                 {ownerName}
               </div>
               <div className="text-[10px] text-[#6E6E6A] flex items-center justify-between">
-                <span>Café Owner</span>
+                <span>Meats and Plants Owner</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D4F]" />
               </div>
             </div>

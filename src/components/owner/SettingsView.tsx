@@ -35,7 +35,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
   const [skippedBreaksNeeded, setSkippedBreaksNeeded] = useState(4);
   const [paidLeavesPerMonth, setPaidLeavesPerMonth] = useState(3);
   const [leaveApprovalRequired, setLeaveApprovalRequired] = useState(1);
-  const [ownerName, setOwnerName] = useState('Abhigit');
+  const [ownerName, setOwnerName] = useState('Soham');
 
   // Geofence states (Meats & Plants Thane, Hiranandani Estate)
   const [storeLat, setStoreLat] = useState(19.2584498);
@@ -64,7 +64,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
         setSkippedBreaksNeeded(s.skipped_breaks_needed);
         setPaidLeavesPerMonth(s.paid_leaves_per_month);
         setLeaveApprovalRequired(s.leave_approval_required ?? 1);
-        setOwnerName(s.owner_name || 'Abhigit');
+        setOwnerName(s.owner_name || 'Soham');
         setStoreLat(s.store_lat || 19.2584498);
         setStoreLng(s.store_lng || 72.977272);
         setGeofenceRadius(s.geofence_radius || 150);
@@ -91,7 +91,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
       skippedBreaksNeeded !== initialSettings.skipped_breaks_needed ||
       paidLeavesPerMonth !== initialSettings.paid_leaves_per_month ||
       leaveApprovalRequired !== (initialSettings.leave_approval_required ?? 1) ||
-      ownerName !== (initialSettings.owner_name || 'Abhigit') ||
+      ownerName !== (initialSettings.owner_name || 'Soham') ||
       storeLat !== (initialSettings.store_lat || 19.2584498) ||
       storeLng !== (initialSettings.store_lng || 72.977272) ||
       geofenceRadius !== (initialSettings.geofence_radius || 150))
@@ -107,7 +107,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
       setSkippedBreaksNeeded(initialSettings.skipped_breaks_needed);
       setPaidLeavesPerMonth(initialSettings.paid_leaves_per_month);
       setLeaveApprovalRequired(initialSettings.leave_approval_required ?? 1);
-      setOwnerName(initialSettings.owner_name || 'Abhigit');
+      setOwnerName(initialSettings.owner_name || 'Soham');
       setStoreLat(initialSettings.store_lat || 19.2584498);
       setStoreLng(initialSettings.store_lng || 72.977272);
       setGeofenceRadius(initialSettings.geofence_radius || 150);

@@ -219,7 +219,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cafe_name: 'Meats & Plants Thane',
   owner_pin: '1234',
   owner_password: 'meats2026',
-  owner_name: 'Abhigit',
+  owner_name: 'Soham',
   leave_approval_required: 1,
   store_lat: 19.2584498,
   store_lng: 72.977272,
