@@ -97,8 +97,7 @@ export const TodayLiveRoster: React.FC<TodayLiveRosterProps> = ({ employees }) =
         type: actionType,
         lat: pos.lat,
         lng: pos.lng,
-        accuracy: pos.accuracy,
-        custom_time: new Date().toISOString()
+        accuracy: pos.accuracy
       });
 
       showToast(isStart ? `Started shift for ${person.name}! 🎉` : `Stopped shift for ${person.name}! 🛑`);

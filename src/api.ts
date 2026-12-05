@@ -16,6 +16,7 @@ import { DEFAULT_STAFF, DEFAULT_SETTINGS, DEFAULT_HOLIDAYS } from './data/defaul
 import { shiftFor, breakFor } from './utils/staffSchedule';
 
 import * as sync from './sync';
+import { cafeDate, cafeMinutes, cafeTimestamp } from './utils/cafeDay';
 
 const API_BASE = '/api';
 // The old Express server is not used: every phone works from its own copy and shares changes
@@ -111,11 +112,6 @@ function daysInMonthOf(month: string): number {
   return new Date(y, m, 0).getDate();
 }
 
-function minutesOfDay(hhmm: string): number {
-  const [h, m] = (hhmm || '00:00').split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
-
 // Builds the owner's month grid from the punches saved with their dates, so past days stay on record.
 function computeLocalMonthDayMap(month: string): Record<string, DayRecord> {
   const monthPunches = getLocalPunches().filter((p) => typeof p.date === 'string' && p.date.startsWith(month));
@@ -170,13 +166,7 @@ async function loadMonthIfOld(month: string) {
   await sync.pull([month]);
 }
 
-export const getTodayDateStr = (): string => {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+export const getTodayDateStr = (): string => cafeDate();
 
 function computeLocalDayState(employeeId: number, date: string = getTodayDateStr()): DayState {
   const punches = getLocalPunches().filter((p) => p.employee_id === employeeId && p.date === date);
@@ -245,7 +235,8 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
   let lateMinutes = 0;
   if (shiftStart) {
     const ci = new Date(shiftStart);
-    const lateBy = ci.getHours() * 60 + ci.getMinutes() - minutesOfDay(shift.start) - (settings.grace_minutes || 0);
+    const [startH, startM] = shift.start.split(':').map(Number);
+    const lateBy = cafeMinutes(ci.getHours(), ci.getMinutes()) - cafeMinutes(startH, startM) - (settings.grace_minutes || 0);
     if (lateBy > 0) {
       isLate = true;
       lateMinutes = lateBy;
@@ -641,8 +632,8 @@ export const api = {
       // Local fallback simulation
       const punches = getLocalPunches();
       const timestamp = body.time || new Date().toISOString();
-      // Live punches use the phone's local date (IST), manual punches use the date the owner picked.
-      const date = body.time ? body.time.slice(0, 10) : body.date;
+      // Live punches use today's working date, manual punches the date the owner picked.
+      const date = body.date;
 
       const normAction = action.toLowerCase().replace(/_/g, '');
       let punchType = 'check_in';
@@ -692,7 +683,8 @@ export const api = {
       employeeId: payload.employee_id,
       action: payload.type,
       source: 'manual',
-      time: `${payload.date}T${payload.time.length === 5 ? payload.time + ':00' : payload.time}`,
+      date: payload.date,
+      time: cafeTimestamp(payload.date, payload.time).toISOString(),
       reason: payload.reason
     }).then(() => ({ success: true, message: 'Punch recorded' }));
   },
@@ -729,13 +721,11 @@ export const api = {
     sync.share('punchRequests', updated);
     if (status === 'approved') {
       // Add the punch the staff member asked for, at the date and time they gave.
-      const [y, m, d] = String(req.date).split('-').map(Number);
-      const [hh, mm] = String(req.time).split(':').map(Number);
       const punch = {
         id: newId(),
         employee_id: req.employee_id,
         type: req.type,
-        timestamp: new Date(y, m - 1, d, hh, mm).toISOString(),
+        timestamp: cafeTimestamp(String(req.date), String(req.time)).toISOString(),
         date: req.date,
         source: 'manual',
         notes: `Approved fix request: ${req.reason || ''}`.slice(0, 300)

@@ -231,7 +231,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
               onChange={(e) => setShiftEnd(e.target.value)}
               className="px-2.5 py-1 rounded-xl bg-[#F6F2EA] border border-[#ECE7DF] font-bold text-xs"
             />
-            <span className="text-xs text-[#7A746A]">(Auto check-out triggers at midnight)</span>
+            <span className="text-xs text-[#7A746A]">(No automatic check-out. A new working day starts at 5 AM.)</span>
           </div>
         </div>
 
