@@ -13,6 +13,7 @@ import {
   AuditLogEntry
 } from './types';
 import { DEFAULT_STAFF, DEFAULT_SETTINGS, DEFAULT_HOLIDAYS } from './data/defaultStaff';
+import { shiftFor, breakFor } from './utils/staffSchedule';
 
 const API_BASE = '/api';
 const PUNCHES_STORAGE_KEY = 'mp_punches_store';
@@ -46,12 +47,14 @@ function saveLocalPunches(punches: any[]) {
 const EMPLOYEES_STORAGE_KEY = 'mp_employees_store';
 const SETTINGS_STORAGE_KEY = 'mp_settings_store';
 
-function getLocalEmployees(): Employee[] {
+// Removed staff stay in storage (their punches and pay history are kept) but are hidden from lists.
+function getLocalEmployees(includeDeleted = false): Employee[] {
+  let list: Employee[] = DEFAULT_STAFF;
   try {
     const saved = JSON.parse(localStorage.getItem(EMPLOYEES_STORAGE_KEY) || 'null');
-    if (Array.isArray(saved) && saved.length > 0) return saved;
+    if (Array.isArray(saved) && saved.length > 0) list = saved;
   } catch {}
-  return DEFAULT_STAFF;
+  return includeDeleted ? list : list.filter((e) => !e.is_deleted);
 }
 
 function saveLocalEmployees(list: Employee[]) {
@@ -86,7 +89,6 @@ function minutesOfDay(hhmm: string): number {
 
 // Builds the owner's month grid from the punches saved with their dates, so past days stay on record.
 function computeLocalMonthDayMap(month: string): Record<string, DayRecord> {
-  const settings = getLocalSettings();
   const monthPunches = getLocalPunches().filter((p) => typeof p.date === 'string' && p.date.startsWith(month));
   const keys = Array.from(new Set(monthPunches.map((p) => `${p.employee_id}_${p.date}`)));
   const dayMap: Record<string, DayRecord> = {};
@@ -97,10 +99,8 @@ function computeLocalMonthDayMap(month: string): Record<string, DayRecord> {
     const state = computeLocalDayState(employeeId, date);
     if (!state.shiftStart) return;
 
-    const checkIn = new Date(state.shiftStart);
-    const checkInMinutes = checkIn.getHours() * 60 + checkIn.getMinutes();
-    const lateBy = checkInMinutes - minutesOfDay(settings.shift_start) - (settings.grace_minutes || 0);
-    const isLate = lateBy > 0;
+    const lateBy = state.isLate ? state.lateMinutes : 0;
+    const isLate = state.isLate;
 
     let breakMinutes = 0;
     if (state.breakStart) {
@@ -145,6 +145,10 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
   const breakEnd = [...punches].reverse().find((p) => p.type === 'end_break');
 
   const nowMs = Date.now();
+  const emp = getLocalEmployees(true).find((e) => e.id === employeeId);
+  const settings = getLocalSettings();
+  const shift = shiftFor(emp, settings);
+  const brk = breakFor(emp, settings);
   let status: 'NOT_STARTED' | 'ON_SHIFT' | 'ON_BREAK' | 'ENDED' = 'NOT_STARTED';
   let shiftStart = checkIn?.timestamp || null;
   let shiftEnd = checkOut?.timestamp || null;
@@ -153,7 +157,7 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
   let breakUsed = Boolean(bStart);
   let workedSeconds = 0;
   let breakRemainingSeconds = 0;
-  const maxBreakSec = 180 * 60; // 3 hours
+  const maxBreakSec = (brk.minutes || 0) * 60; // this person's own break length
 
   if (checkOut) {
     status = 'ENDED';
@@ -195,7 +199,17 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
     }
   }
 
-  const emp = getLocalEmployees().find((e) => e.id === employeeId);
+  // Late is judged against this person's own shift start, plus the grace minutes.
+  let isLate = false;
+  let lateMinutes = 0;
+  if (shiftStart) {
+    const ci = new Date(shiftStart);
+    const lateBy = ci.getHours() * 60 + ci.getMinutes() - minutesOfDay(shift.start) - (settings.grace_minutes || 0);
+    if (lateBy > 0) {
+      isLate = true;
+      lateMinutes = lateBy;
+    }
+  }
 
   return {
     status,
@@ -207,11 +221,15 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
     workedSeconds,
     breakRemainingSeconds,
     date,
-    isLate: false,
-    lateMinutes: 0,
+    isLate,
+    lateMinutes,
     isHalfDay: false,
     deduction: 'none',
-    breakSkipped: Boolean(checkOut && !bStart),
+    breakSkipped: Boolean(checkOut && !bStart && brk.allowed),
+    breakAllowed: brk.allowed,
+    breakMinutes: brk.minutes,
+    scheduledStart: shift.start,
+    scheduledEnd: shift.end,
     employee: emp,
     punches
   };
@@ -438,7 +456,7 @@ export const api = {
     try {
       const res = await fetch(`${API_BASE}/employees`);
       const emps = await handleResponse<Employee[]>(res);
-      return emps && emps.length > 0 ? emps : getLocalEmployees();
+      return emps && emps.length > 0 ? emps.filter((e) => !e.is_deleted) : getLocalEmployees();
     } catch {
       return getLocalEmployees();
     }
@@ -453,7 +471,7 @@ export const api = {
       });
       return await handleResponse<Employee>(res);
     } catch {
-      const list = getLocalEmployees();
+      const list = getLocalEmployees(true);
       const nextId = list.reduce((max, e) => Math.max(max, e.id), 0) + 1;
       const created = {
         ...DEFAULT_STAFF[0],
@@ -484,12 +502,25 @@ export const api = {
       });
       return await handleResponse<Employee>(res);
     } catch {
-      const list = getLocalEmployees();
+      const list = getLocalEmployees(true);
       const current = list.find((e) => e.id === id);
       if (!current) throw new Error('Staff member not found');
       const updated = { ...current, ...data, id } as Employee;
       saveLocalEmployees(list.map((e) => (e.id === id ? updated : e)));
       return updated;
+    }
+  },
+
+  // Owner removes a staff member. Past punches and pay history are kept.
+  async deleteEmployee(id: number): Promise<{ success: boolean }> {
+    try {
+      const res = await fetch(`${API_BASE}/employees/${id}`, { method: 'DELETE' });
+      return await handleResponse<{ success: boolean }>(res);
+    } catch {
+      const list = getLocalEmployees(true);
+      if (!list.some((e) => e.id === id)) throw new Error('Staff member not found');
+      saveLocalEmployees(list.map((e) => (e.id === id ? { ...e, is_deleted: 1, is_active: 0 } : e)));
+      return { success: true };
     }
   },
 
@@ -563,6 +594,11 @@ export const api = {
       else if (normAction === 'startbreak') punchType = 'start_break';
       else if (normAction === 'endbreak') punchType = 'end_break';
       else if (normAction === 'endshift' || normAction === 'checkout') punchType = 'check_out';
+
+      if (punchType === 'start_break') {
+        const who = getLocalEmployees(true).find((e) => e.id === empId);
+        if (!breakFor(who, getLocalSettings()).allowed) throw new Error('No break is set for you. Ask the owner.');
+      }
 
       const newPunch = {
         id: Date.now(),
@@ -665,7 +701,11 @@ export const api = {
     } catch {
       return {
         month,
-        employees: getLocalEmployees(),
+        employees: (() => {
+          const dayMap = computeLocalMonthDayMap(month);
+          const worked = new Set(Object.values(dayMap).map((d) => d.employee_id));
+          return getLocalEmployees(true).filter((e) => !e.is_deleted || worked.has(e.id));
+        })(),
         dayMap: computeLocalMonthDayMap(month),
         pendingLeaves: [],
         holidays: DEFAULT_HOLIDAYS
@@ -703,8 +743,10 @@ export const api = {
       const dayMap = computeLocalMonthDayMap(month);
       const monthHolidays = DEFAULT_HOLIDAYS.filter((h) => h.date.startsWith(month));
       const quota = getLocalSettings().paid_leaves_per_month || 3;
-      const records = getLocalEmployees()
-        .filter((e) => e.is_active !== 0)
+      // Current staff, plus anyone removed or inactive who still has days on record this month.
+      const workedIds = new Set(Object.values(dayMap).map((d) => d.employee_id));
+      const records = getLocalEmployees(true)
+        .filter((e) => (e.is_active !== 0 && !e.is_deleted) || workedIds.has(e.id))
         .map((emp) => {
           const presentDays = Object.values(dayMap).filter((d) => d.employee_id === emp.id).length;
           const dailyRate = emp.pay_type === 'daily'

@@ -8,6 +8,7 @@ import { PunchFixModal } from './PunchFixModal';
 import { RulesModal } from '../common/RulesModal';
 import { formatTime12, formatCountdown, formatDuration } from '../../utils/time';
 import { formatDistance, calculateDistanceMeters } from '../../utils/geo';
+import { breakLabel, hhmmTo12, shiftLengthMinutes } from '../../utils/staffSchedule';
 import {
   Coffee,
   LogOut,
@@ -78,7 +79,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
     const startMs = new Date(dayState.shiftStart).getTime();
     const bStartMs = dayState.breakStart ? new Date(dayState.breakStart).getTime() : null;
     const bEndMs = dayState.breakEnd ? new Date(dayState.breakEnd).getTime() : null;
-    const maxBreakSec = 180 * 60; // 3 hours
+    const maxBreakSec = (dayState.breakMinutes ?? 180) * 60; // this person's own break length
 
     const timer = setInterval(() => {
       const nowMs = Date.now();
@@ -202,7 +203,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
       });
 
       setDayState(res);
-      setLiveBreakSecondsLeft(res.breakRemainingSeconds || 180 * 60);
+      setLiveBreakSecondsLeft(res.breakRemainingSeconds || (res.breakMinutes ?? 180) * 60);
 
       if (onRefreshNeeded) onRefreshNeeded();
     } catch (err: any) {
@@ -268,9 +269,14 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
   const currentStatus = dayState?.status || 'NOT_STARTED';
 
   // Circular timer dial calculations
-  const totalShiftSeconds = 12 * 3600; // 12h normal shift
+  const myBreakMinutes = dayState?.breakMinutes ?? 180;
+  const breakAllowed = dayState?.breakAllowed !== false;
+  const myBreakText = breakLabel(myBreakMinutes || 180);
+  const totalShiftSeconds = dayState?.scheduledStart && dayState?.scheduledEnd
+    ? shiftLengthMinutes(dayState.scheduledStart, dayState.scheduledEnd) * 60
+    : 12 * 3600;
   const progressRatio = currentStatus === 'ON_BREAK'
-    ? Math.max(0, Math.min(1, liveBreakSecondsLeft / (180 * 60)))
+    ? Math.max(0, Math.min(1, liveBreakSecondsLeft / Math.max(60, myBreakMinutes * 60)))
     : Math.max(0, Math.min(1, liveWorkedSeconds / totalShiftSeconds));
 
   const dialRadius = 88;
@@ -294,6 +300,9 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
             </div>
             <div className="text-xs text-[#6E6E6A]">
               {currentStaff?.role}
+              {dayState?.scheduledStart && dayState?.scheduledEnd && (
+                <> · Shift {hhmmTo12(dayState.scheduledStart)} – {hhmmTo12(dayState.scheduledEnd)}</>
+              )}
             </div>
           </div>
         </div>
@@ -406,7 +415,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
                   {currentStatus === 'ON_BREAK' && (
                     <>
                       <span className="w-1.5 h-1.5 rounded-full status-dot-break animate-pulse" />
-                      <span>On 3-hr break</span>
+                      <span>On {myBreakText} break</span>
                     </>
                   )}
                   {currentStatus === 'ENDED' && (
@@ -431,14 +440,18 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
 
           {currentStatus === 'ON_SHIFT' && (
             <div className="space-y-2">
-              {!dayState?.breakUsed ? (
+              {!breakAllowed ? (
+                <div className="text-[11px] text-[#6E6E6A] py-1">
+                  No break in your shift
+                </div>
+              ) : !dayState?.breakUsed ? (
                 <button
                   onClick={handleStartBreak}
                   disabled={loading}
                   className="w-full py-3 px-4 rounded-xl glass-btn text-[#0A0A0A] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 min-h-[44px]"
                 >
                   <Coffee size={15} className="text-[#B7791F]" />
-                  <span>{loading ? 'Checking location…' : 'Start 3-Hour Break'}</span>
+                  <span>{loading ? 'Checking location…' : `Start ${myBreakText} Break`}</span>
                 </button>
               ) : (
                 <div className="text-[11px] text-[#6E6E6A] py-1">

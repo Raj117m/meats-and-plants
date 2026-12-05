@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api';
 import { Settings } from '../../types';
 import { DEFAULT_SETTINGS } from '../../data/defaultStaff';
+import { useAuth } from '../../context/AuthContext';
+import { shiftFor, breakFor, breakLabel } from '../../utils/staffSchedule';
 import { X, Clock, AlertCircle, Coffee, Calendar, MapPin, Sparkles } from 'lucide-react';
 
 interface RulesModalProps {
@@ -11,6 +13,9 @@ interface RulesModalProps {
 
 export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const { currentStaff, role } = useAuth();
+  // Staff see their own shift and break; the owner sees the shop default.
+  const me = role === 'staff' ? currentStaff : null;
 
   useEffect(() => {
     if (isOpen) {
@@ -28,11 +33,13 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
     return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
   };
 
-  const shiftStartFormatted = formatTime(settings.shift_start || '12:00');
-  const shiftEndFormatted = formatTime(settings.shift_end || '00:00');
+  const myShift = shiftFor(me, settings);
+  const myBreak = breakFor(me, settings);
+  const shiftStartFormatted = formatTime(myShift.start);
+  const shiftEndFormatted = formatTime(myShift.end);
 
   // Calculate late cutoff e.g. 12:15 PM
-  const [sh, sm] = (settings.shift_start || '12:00').split(':').map(Number);
+  const [sh, sm] = myShift.start.split(':').map(Number);
   const cutoffTotalMin = sh * 60 + sm + (settings.grace_minutes || 15);
   const cutoffH = Math.floor(cutoffTotalMin / 60) % 24;
   const cutoffM = cutoffTotalMin % 60;
@@ -42,7 +49,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
     {
       icon: Clock,
       title: 'Working Hours',
-      text: `Your shift runs ${shiftStartFormatted} – ${shiftEndFormatted}. Tap Start Shift when you arrive at the café. If you forget, you're checked out automatically at midnight.`
+      text: `Your shift runs ${shiftStartFormatted} – ${shiftEndFormatted}. Tap Start Shift when you arrive at the café. If you forget, you're checked out automatically at the end of the day.`
     },
     {
       icon: AlertCircle,
@@ -51,8 +58,10 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
     },
     {
       icon: Coffee,
-      title: '3-Hour Breaks',
-      text: `You get one ${Math.round((settings.break_length_minutes || 180) / 60)}-hour break per shift. Start it any time. If you skip it, it's saved to your break bank. Skip ${settings.skipped_breaks_needed || 4} breaks → get 1 extra full-day paid holiday.`
+      title: myBreak.allowed ? 'Break' : 'No Break',
+      text: myBreak.allowed
+        ? `You get one ${breakLabel(myBreak.minutes)} break per shift. Start it any time. If you skip it, it's saved to your break bank. Skip ${settings.skipped_breaks_needed || 4} breaks → get 1 extra full-day paid holiday.`
+        : `Your shift has no break. The owner sets this for each person.`
     },
     {
       icon: Calendar,

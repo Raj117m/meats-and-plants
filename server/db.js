@@ -223,6 +223,21 @@ export function initDatabase() {
     db.exec(`ALTER TABLE employees ADD COLUMN paid_leaves_quota INTEGER NOT NULL DEFAULT 3;`);
   } catch {}
   try {
+    db.exec(`ALTER TABLE employees ADD COLUMN shift_start TEXT;`);
+  } catch {}
+  try {
+    db.exec(`ALTER TABLE employees ADD COLUMN shift_end TEXT;`);
+  } catch {}
+  try {
+    db.exec(`ALTER TABLE employees ADD COLUMN has_break INTEGER NOT NULL DEFAULT 1;`);
+  } catch {}
+  try {
+    db.exec(`ALTER TABLE employees ADD COLUMN break_minutes INTEGER;`);
+  } catch {}
+  try {
+    db.exec(`ALTER TABLE employees ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0;`);
+  } catch {}
+  try {
     db.exec(`ALTER TABLE punches ADD COLUMN reviewed INTEGER NOT NULL DEFAULT 0;`);
   } catch {}
   try {

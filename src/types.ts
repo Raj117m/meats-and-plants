@@ -15,6 +15,12 @@ export interface Employee {
   bonus_holidays_earned?: number;
   bonus_holidays_used?: number;
   paid_leaves_quota?: number;
+  // Owner-set per person. Empty means the shop default from Settings.
+  shift_start?: string | null;
+  shift_end?: string | null;
+  has_break?: number; // 1 = gets a break, 0 = no break
+  break_minutes?: number | null;
+  is_deleted?: number;
   breakBank?: {
     totalSkipped: number;
     totalRedeemed: number;
@@ -114,6 +120,10 @@ export interface DayState {
   isHalfDay: boolean;
   deduction: 'none' | 'half' | 'full';
   breakSkipped: boolean;
+  breakAllowed?: boolean;
+  breakMinutes?: number;
+  scheduledStart?: string;
+  scheduledEnd?: string;
   employee?: Employee;
   punches: Punch[];
 }

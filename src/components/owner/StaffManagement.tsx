@@ -3,6 +3,9 @@ import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { Employee, LeaveRequest } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { formatTime12, formatDuration } from '../../utils/time';
+import { shiftFor, breakFor, breakLabel, hhmmTo12 } from '../../utils/staffSchedule';
+import { DEFAULT_SETTINGS } from '../../data/defaultStaff';
+import { Settings } from '../../types';
 import {
   Users,
   Plus,
@@ -19,7 +22,8 @@ import {
   Calendar,
   Download,
   Clock,
-  MapPin
+  MapPin,
+  Trash2
 } from 'lucide-react';
 
 interface StaffManagementProps {
@@ -42,6 +46,11 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
   const [editPhone, setEditPhone] = useState<string>('');
   const [editPin, setEditPin] = useState<string>('1234');
   const [editActive, setEditActive] = useState<number>(1);
+  const [editShiftStart, setEditShiftStart] = useState('12:00');
+  const [editShiftEnd, setEditShiftEnd] = useState('00:00');
+  const [editHasBreak, setEditHasBreak] = useState(true);
+  const [editBreakMinutes, setEditBreakMinutes] = useState(180);
+  const [shopSettings, setShopSettings] = useState<Settings>(DEFAULT_SETTINGS);
 
   // Add staff modal
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -51,6 +60,10 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
   const [newPayType, setNewPayType] = useState<'monthly' | 'daily'>('monthly');
   const [newDailyWage, setNewDailyWage] = useState(600);
   const [newMonthlySalary, setNewMonthlySalary] = useState(18000);
+  const [newShiftStart, setNewShiftStart] = useState('12:00');
+  const [newShiftEnd, setNewShiftEnd] = useState('00:00');
+  const [newHasBreak, setNewHasBreak] = useState(true);
+  const [newBreakMinutes, setNewBreakMinutes] = useState(180);
 
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
@@ -81,6 +94,36 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
       setTodayRosterMap(map);
     } catch (err) {
       console.error('Failed to load roster on staff page:', err);
+    }
+  };
+
+  useEffect(() => {
+    api.getSettings().then(setShopSettings).catch(() => {});
+  }, []);
+
+  const openAddModal = () => {
+    setNewShiftStart(shopSettings.shift_start || '12:00');
+    setNewShiftEnd(shopSettings.shift_end || '00:00');
+    setNewHasBreak(true);
+    setNewBreakMinutes(shopSettings.break_length_minutes || 180);
+    setAddModalOpen(true);
+  };
+
+  const handleDelete = async () => {
+    if (!editingEmp) return;
+    const ok = window.confirm(
+      `Remove ${editingEmp.name} from staff?\n\nThey won't be able to punch in any more. Their past attendance and pay records are kept.`
+    );
+    if (!ok) return;
+    try {
+      setSaving(true);
+      await api.deleteEmployee(editingEmp.id);
+      setEditingEmp(null);
+      onStaffChanged();
+    } catch (err: any) {
+      alert(err.message || 'Failed to remove staff member');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -124,6 +167,12 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     setEditDailyWage(emp.daily_wage || Math.round(emp.monthly_salary / 30));
     setEditMonthlySalary(emp.monthly_salary || 18000);
     setEditActive(emp.is_active);
+    const sh = shiftFor(emp, shopSettings);
+    const br = breakFor(emp, shopSettings);
+    setEditShiftStart(sh.start);
+    setEditShiftEnd(sh.end);
+    setEditHasBreak(br.allowed);
+    setEditBreakMinutes(br.allowed ? br.minutes : shopSettings.break_length_minutes || 180);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -139,7 +188,11 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         pay_type: editPayType,
         daily_wage: Number(editDailyWage),
         monthly_salary: editPayType === 'daily' ? Number(editDailyWage) * 30 : Number(editMonthlySalary),
-        is_active: editActive
+        is_active: editActive,
+        shift_start: editShiftStart,
+        shift_end: editShiftEnd,
+        has_break: editHasBreak ? 1 : 0,
+        break_minutes: Number(editBreakMinutes) || 0
       });
       setEditingEmp(null);
       onStaffChanged();
@@ -164,7 +217,11 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         monthly_salary: newPayType === 'daily' ? Number(newDailyWage) * 30 : Number(newMonthlySalary),
         joining_date: getTodayDateStr(),
         bonus_preference: 'pay',
-        avatar_color: '#2F7D4F'
+        avatar_color: '#2F7D4F',
+        shift_start: newShiftStart,
+        shift_end: newShiftEnd,
+        has_break: newHasBreak ? 1 : 0,
+        break_minutes: Number(newBreakMinutes) || 0
       });
       setAddModalOpen(false);
       setNewName('');
@@ -219,6 +276,95 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
   const filtered = employees.filter((e) =>
     e.name.toLowerCase().includes(search.toLowerCase()) ||
     e.role.toLowerCase().includes(search.toLowerCase())
+  );
+
+  // Shift time and break, set by the owner for each person.
+  const renderScheduleFields = (
+    start: string,
+    setStart: (v: string) => void,
+    end: string,
+    setEnd: (v: string) => void,
+    hasBreak: boolean,
+    setHasBreak: (v: boolean) => void,
+    breakMinutes: number,
+    setBreakMinutes: (v: number) => void
+  ) => (
+    <div className="p-3.5 rounded-2xl bg-[#F6F2EA] space-y-3 border border-[#ECE7DF]">
+      <div className="flex items-center gap-1.5 font-bold text-[#22201C]">
+        <Clock size={13} />
+        <span>Shift timing</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-[11px] font-semibold text-[#7A746A] mb-1">Starts at</label>
+          <input
+            type="time"
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            required
+            className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] font-bold text-sm"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold text-[#7A746A] mb-1">Ends at</label>
+          <input
+            type="time"
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+            required
+            className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] font-bold text-sm"
+          />
+        </div>
+      </div>
+      <p className="text-[10px] text-[#7A746A]">
+        Late is counted from this person's own start time, after the {shopSettings.grace_minutes || 15}-minute grace.
+      </p>
+
+      <div className="pt-2 border-t border-[#ECE7DF] flex items-center justify-between gap-3">
+        <span className="flex items-center gap-1.5 font-bold text-[#22201C]">
+          <Coffee size={13} />
+          <span>Break</span>
+        </span>
+        <div className="flex bg-white p-0.5 rounded-xl border border-[#ECE7DF]">
+          <button
+            type="button"
+            onClick={() => setHasBreak(true)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              hasBreak ? 'bg-[#2F7D4F] text-white shadow-xs' : 'text-[#7A746A]'
+            }`}
+          >
+            Gets a break
+          </button>
+          <button
+            type="button"
+            onClick={() => setHasBreak(false)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              !hasBreak ? 'bg-[#2F7D4F] text-white shadow-xs' : 'text-[#7A746A]'
+            }`}
+          >
+            No break
+          </button>
+        </div>
+      </div>
+      {hasBreak && (
+        <div>
+          <label className="block text-[11px] font-semibold text-[#7A746A] mb-1">Break length</label>
+          <select
+            value={breakMinutes}
+            onChange={(e) => setBreakMinutes(Number(e.target.value))}
+            className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-white border border-[#ECE7DF] font-bold text-sm"
+          >
+            {Array.from(new Set([15, 30, 45, 60, 90, 120, 150, 180, 240, breakMinutes]))
+              .sort((a, b) => a - b)
+              .map((m) => (
+                <option key={m} value={m}>
+                  {breakLabel(m)}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
+    </div>
   );
 
   return (
@@ -289,7 +435,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
           </button>
 
           <button
-            onClick={() => setAddModalOpen(true)}
+            onClick={openAddModal}
             className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] whitespace-nowrap rounded-xl bg-[#2F7D4F] text-white text-xs font-bold hover:bg-[#276842] shadow-xs cursor-pointer active:scale-95 transition-all"
           >
             <Plus size={15} />
@@ -366,6 +512,18 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                     </div>
 
                     <p className="text-xs text-[#7A746A]">{emp.role}</p>
+                    {(() => {
+                      const sh = shiftFor(emp, shopSettings);
+                      const br = breakFor(emp, shopSettings);
+                      return (
+                        <p className="text-[11px] text-[#7A746A] flex items-center gap-1">
+                          <Clock size={11} />
+                          <span>
+                            {hhmmTo12(sh.start)} – {hhmmTo12(sh.end)} · {br.allowed ? `${breakLabel(br.minutes)} break` : 'No break'}
+                          </span>
+                        </p>
+                      );
+                    })()}
 
                     {/* Dual Wage Display ("₹600/day · ≈ ₹18,000/month") */}
                     <div className="pt-0.5 flex items-center gap-1.5 text-xs flex-wrap">
@@ -680,7 +838,6 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                     type="tel"
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
-                    required
                     className="w-full px-3 py-2 rounded-xl bg-[#F6F2EA] border border-[#ECE7DF] text-[#22201C]"
                   />
                 </div>
@@ -751,6 +908,17 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 )}
               </div>
 
+              {renderScheduleFields(
+                editShiftStart,
+                setEditShiftStart,
+                editShiftEnd,
+                setEditShiftEnd,
+                editHasBreak,
+                setEditHasBreak,
+                editBreakMinutes,
+                setEditBreakMinutes
+              )}
+
               {/* Active Status */}
               <div>
                 <label className="block font-semibold text-[#7A746A] mb-1">Status</label>
@@ -764,7 +932,17 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 </select>
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2">
+              <div className="pt-2 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={saving}
+                  className="min-h-[44px] px-3 py-2 rounded-xl text-[#B42318] hover:bg-[#FDF0ED] font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                  <span>Remove</span>
+                </button>
+                <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingEmp(null)}
@@ -779,6 +957,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 >
                   {saving ? 'Saving...' : 'Save Changes'}
                 </button>
+                </div>
               </div>
             </form>
           </div>
@@ -828,10 +1007,9 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                   <label className="block font-semibold text-[#7A746A] mb-1">Phone</label>
                   <input
                     type="tel"
-                    placeholder="10-digit"
+                    placeholder="Optional"
                     value={newPhone}
                     onChange={(e) => setNewPhone(e.target.value)}
-                    required
                     className="w-full px-3 py-2 rounded-xl bg-[#F6F2EA] border border-[#ECE7DF]"
                   />
                 </div>
@@ -884,6 +1062,17 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                   </div>
                 )}
               </div>
+
+              {renderScheduleFields(
+                newShiftStart,
+                setNewShiftStart,
+                newShiftEnd,
+                setNewShiftEnd,
+                newHasBreak,
+                setNewHasBreak,
+                newBreakMinutes,
+                setNewBreakMinutes
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button

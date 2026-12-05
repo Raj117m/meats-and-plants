@@ -299,12 +299,22 @@ app.delete('/api/locations/:id', (req, res) => {
   }
 });
 
+// Each person can have their own shift time and break, set by the owner. Empty means the shop default.
+function empShiftStart(emp, settings) {
+  return (emp && emp.shift_start) || settings.shift_start || '12:00';
+}
+function empBreakMinutes(emp, settings) {
+  if (emp && emp.has_break !== undefined && emp.has_break !== null && Number(emp.has_break) === 0) return 0;
+  if (emp && Number(emp.break_minutes) > 0) return Number(emp.break_minutes);
+  return settings.break_length_minutes || 180;
+}
+
 // -------------------------------------------------------------
 // STAFF / EMPLOYEES
 // -------------------------------------------------------------
 app.get('/api/employees', (req, res) => {
   try {
-    const list = db.prepare('SELECT * FROM employees ORDER BY id ASC').all();
+    const list = db.prepare('SELECT * FROM employees WHERE COALESCE(is_deleted, 0) = 0 ORDER BY id ASC').all();
     const settings = getSettings();
     const needed = settings.skipped_breaks_needed || 4;
 
@@ -336,16 +346,16 @@ app.get('/api/employees', (req, res) => {
 
 app.post('/api/employees', (req, res) => {
   try {
-    const { name, phone, pin, role, pay_type, daily_wage, monthly_salary, joining_date, bonus_preference, avatar_color } = req.body;
+    const { name, phone, pin, role, pay_type, daily_wage, monthly_salary, joining_date, bonus_preference, avatar_color, shift_start, shift_end, has_break, break_minutes } = req.body;
     const finalMonthly = monthly_salary ? Number(monthly_salary) : (daily_wage ? Number(daily_wage) * 30 : 18000);
     const finalDaily = daily_wage ? Number(daily_wage) : Math.round(finalMonthly / 30);
 
     const result = db.prepare(`
-      INSERT INTO employees (name, phone, pin, role, pay_type, daily_wage, monthly_salary, joining_date, is_active, bonus_preference, avatar_color)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      INSERT INTO employees (name, phone, pin, role, pay_type, daily_wage, monthly_salary, joining_date, is_active, bonus_preference, avatar_color, shift_start, shift_end, has_break, break_minutes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
     `).run(
       name,
-      phone || `98765${Math.floor(10000 + Math.random() * 90000)}`,
+      phone || '',
       pin || '1234',
       role || 'Server',
       pay_type || 'monthly',
@@ -353,7 +363,11 @@ app.post('/api/employees', (req, res) => {
       finalMonthly,
       joining_date || new Date().toISOString().split('T')[0],
       bonus_preference || 'pay',
-      avatar_color || '#2F7D4F'
+      avatar_color || '#2F7D4F',
+      shift_start || null,
+      shift_end || null,
+      has_break === undefined ? 1 : Number(has_break),
+      break_minutes ? Number(break_minutes) : null
     );
 
     db.prepare(`
@@ -374,7 +388,7 @@ app.put('/api/employees/:id', (req, res) => {
     const existing = db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ error: 'Employee not found' });
 
-    const { name, phone, pin, role, pay_type, daily_wage, monthly_salary, joining_date, is_active, bonus_preference, avatar_color } = req.body;
+    const { name, phone, pin, role, pay_type, daily_wage, monthly_salary, joining_date, is_active, bonus_preference, avatar_color, shift_start, shift_end, has_break, break_minutes } = req.body;
 
     let finalMonthly = monthly_salary !== undefined ? Number(monthly_salary) : existing.monthly_salary;
     let finalDaily = daily_wage !== undefined ? Number(daily_wage) : existing.daily_wage;
@@ -397,7 +411,11 @@ app.put('/api/employees/:id', (req, res) => {
         joining_date = COALESCE(?, joining_date),
         is_active = COALESCE(?, is_active),
         bonus_preference = COALESCE(?, bonus_preference),
-        avatar_color = COALESCE(?, avatar_color)
+        avatar_color = COALESCE(?, avatar_color),
+        shift_start = COALESCE(?, shift_start),
+        shift_end = COALESCE(?, shift_end),
+        has_break = COALESCE(?, has_break),
+        break_minutes = COALESCE(?, break_minutes)
       WHERE id = ?
     `).run(
       name,
@@ -411,6 +429,10 @@ app.put('/api/employees/:id', (req, res) => {
       is_active !== undefined ? Number(is_active) : null,
       bonus_preference,
       avatar_color,
+      shift_start || null,
+      shift_end || null,
+      has_break !== undefined ? Number(has_break) : null,
+      break_minutes !== undefined && break_minutes !== null ? Number(break_minutes) : null,
       id
     );
 
@@ -421,6 +443,23 @@ app.put('/api/employees/:id', (req, res) => {
 
     const updated = db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
     res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Owner removes a staff member. Their past punches, days and payroll stay on record.
+app.delete('/api/employees/:id', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Employee not found' });
+    db.prepare('UPDATE employees SET is_deleted = 1, is_active = 0 WHERE id = ?').run(id);
+    db.prepare(`
+      INSERT INTO audit_log (employee_id, action, actor, details, timestamp)
+      VALUES (?, 'employee_deleted', 'Owner', ?, CURRENT_TIMESTAMP)
+    `).run(id, `Removed staff member: ${existing.name}. Past records kept.`);
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -442,7 +481,7 @@ app.get('/api/roster/today', (req, res) => {
   try {
     const date = req.query.date || getTodayDateStr();
     const settings = getSettings();
-    const employees = db.prepare('SELECT * FROM employees WHERE is_active = 1 ORDER BY id ASC').all();
+    const employees = db.prepare('SELECT * FROM employees WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0 ORDER BY id ASC').all();
 
     let onFloorCount = 0;
     let onBreakCount = 0;
@@ -459,7 +498,7 @@ app.get('/api/roster/today', (req, res) => {
         punches,
         dayRecord,
         nowMs: Date.now(),
-        breakLengthMinutes: settings.break_length_minutes || 180
+        breakLengthMinutes: empBreakMinutes(emp, settings)
       });
 
       let mappedStatus = 'not_in_yet';
@@ -550,7 +589,7 @@ app.get('/api/today/:employeeId', (req, res) => {
       punches,
       dayRecord,
       nowMs: Date.now(),
-      breakLengthMinutes: settings.break_length_minutes || 180
+      breakLengthMinutes: empBreakMinutes(emp, settings)
     });
 
     res.json({
@@ -807,7 +846,7 @@ function handleUnifiedPunch(req, res) {
       punches: existingPunches,
       dayRecord: existingDay,
       nowMs: new Date(timestamp).getTime(),
-      breakLengthMinutes: settings.break_length_minutes || 180
+      breakLengthMinutes: empBreakMinutes(emp, settings)
     });
 
     // Validate state transition
@@ -881,6 +920,10 @@ function handleUnifiedPunch(req, res) {
     else if (normAction === 'endbreak') punchType = 'end_break';
     else if (normAction === 'endshift' || normAction === 'checkout') punchType = 'check_out';
 
+    if (punchType === 'start_break' && empBreakMinutes(emp, settings) === 0) {
+      return res.status(400).json({ error: 'No break is set for you. Ask the owner.' });
+    }
+
     // Auto-close break if ending shift while on break
     if (punchType === 'check_out' && currentState.status === 'ON_BREAK') {
       db.prepare(`
@@ -902,7 +945,7 @@ function handleUnifiedPunch(req, res) {
 
     // Update Days table
     if (punchType === 'check_in') {
-      const lateEval = evaluateLateStatus(timestamp, settings.shift_start, settings.grace_minutes);
+      const lateEval = evaluateLateStatus(timestamp, empShiftStart(emp, settings), settings.grace_minutes);
       const dayStatus = lateEval.isHalfDay ? 'half_day' : 'present';
       const deduction = lateEval.deduction;
 
@@ -966,7 +1009,7 @@ function handleUnifiedPunch(req, res) {
       punches: updatedPunches,
       dayRecord: updatedDay,
       nowMs: new Date(timestamp).getTime(),
-      breakLengthMinutes: settings.break_length_minutes || 180
+      breakLengthMinutes: empBreakMinutes(emp, settings)
     });
 
     res.json({
@@ -1108,7 +1151,7 @@ app.put('/api/punch-requests/:id', (req, res) => {
 
       // Update days record
       if (request.type === 'check_in') {
-        const lateEvaluation = evaluateLateStatus(request.time, settings.shift_start, settings.grace_minutes);
+        const lateEvaluation = evaluateLateStatus(request.time, empShiftStart(emp, settings), settings.grace_minutes);
         db.prepare(`
           INSERT INTO days (employee_id, date, status, deduction, is_late, late_minutes, break_taken_minutes, break_skipped, manual_override, notes)
           VALUES (?, ?, ?, 'none', ?, ?, 0, 0, 1, ?)
@@ -1266,7 +1309,7 @@ app.delete('/api/holidays/:id', (req, res) => {
 app.get('/api/attendance/month', (req, res) => {
   try {
     const month = req.query.month || '2026-11';
-    const employees = db.prepare('SELECT * FROM employees WHERE is_active = 1 ORDER BY id ASC').all();
+    const employees = db.prepare('SELECT * FROM employees WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0 ORDER BY id ASC').all();
     const days = db.prepare("SELECT * FROM days WHERE date LIKE ?").all(`${month}%`);
     const punches = db.prepare("SELECT * FROM punches WHERE date LIKE ? ORDER BY timestamp ASC").all(`${month}%`);
     const pendingLeaves = db.prepare("SELECT * FROM leave_requests WHERE status = 'pending' AND (start_date LIKE ? OR end_date LIKE ?)").all(`${month}%`, `${month}%`);
@@ -1379,7 +1422,7 @@ app.get('/api/payroll/month', (req, res) => {
   try {
     const month = req.query.month || '2026-11';
     const settings = getSettings();
-    const employees = db.prepare('SELECT * FROM employees WHERE is_active = 1 ORDER BY id ASC').all();
+    const employees = db.prepare('SELECT * FROM employees WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0 ORDER BY id ASC').all();
     const holidays = db.prepare('SELECT * FROM holidays WHERE date LIKE ? ORDER BY date ASC').all(`${month}%`);
 
     const [year, m] = month.split('-').map(Number);
