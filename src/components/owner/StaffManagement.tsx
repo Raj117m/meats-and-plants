@@ -622,21 +622,29 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                     {isShared() && (() => {
                       const phone = phones.find((d) => Number(d.employee_id) === emp.id);
                       return (
-                        <p className="text-[11px] text-[#7A746A] flex items-center gap-1.5">
-                          <span>
-                            {phone
-                              ? `Phone: ${phone.label || 'set up'} · ${new Date(phone.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
-                              : 'No phone set up yet'}
-                          </span>
-                          {phone && (
-                            <button
-                              onClick={() => handleResetPhone(emp)}
-                              className="text-[#B0235F] font-semibold hover:underline cursor-pointer"
-                            >
-                              Allow new phone
-                            </button>
-                          )}
-                        </p>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#ECE7DF] bg-[#FBF9F5] px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-semibold text-[#22201C]">
+                              {phone ? 'Phone locked' : 'No phone set up yet'}
+                            </p>
+                            <p className="text-[11px] text-[#7A746A] truncate">
+                              {phone
+                                ? `${phone.label || 'Phone'} · since ${new Date(phone.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+                                : `${emp.name} taps their name on the staff link to lock a phone`}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => handleResetPhone(emp)}
+                            disabled={!phone}
+                            className={`shrink-0 px-3 py-2 min-h-[36px] rounded-lg text-[11px] font-bold border transition-all ${
+                              phone
+                                ? 'bg-white border-[#B0235F] text-[#B0235F] cursor-pointer active:scale-95'
+                                : 'bg-[#F2F2EF] border-[#E6E6E2] text-[#A8A298] cursor-not-allowed'
+                            }`}
+                          >
+                            Allow new phone
+                          </button>
+                        </div>
                       );
                     })()}
 
