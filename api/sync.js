@@ -59,6 +59,20 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 const PUNCH_TYPES = new Set(['check_in', 'start_break', 'end_break', 'check_out']);
 
+// Changing this value signs every phone out once, the next time the server is deployed: all phone ties
+// are cleared, and each person taps their own name on their own phone to tie it again.
+const DEVICE_EPOCH = '2026-12-10-clean-start';
+let epochChecked = false;
+async function ensureDeviceEpoch() {
+  if (epochChecked) return;
+  // GETSET is atomic, so even if several servers start at once only one of them clears the ties.
+  const [before] = await store([['GETSET', `${P}devepoch`, DEVICE_EPOCH]]);
+  if (before !== DEVICE_EPOCH) {
+    await store([['DEL', `${P}devices`], ['DEL', `${P}devowner`], ['INCR', `${P}ver`]]);
+  }
+  epochChecked = true;
+}
+
 async function store(commands) {
   if (MODE === 'tcp') {
     const c = await tcp();
@@ -205,7 +219,7 @@ async function readAll(owner, months) {
     leaveRequests: hashToList(leaves),
     punchRequests: hashToList(preqs),
     // Which staff have a phone set up (owner only; the phone ids themselves are never sent).
-    devices: owner ? hashToList(devs).map((d) => ({ employee_id: d.employee_id, at: d.at })) : undefined,
+    devices: owner ? hashToList(devs).map((d) => ({ employee_id: d.employee_id, at: d.at, label: d.label || '' })) : undefined,
     punches: punchMonths.flatMap(hashToList)
   };
 }
@@ -219,6 +233,10 @@ function deviceOf(req) {
   const d = String(req.headers['x-device-id'] || '');
   return DEVICE_RE.test(d) ? d : '';
 }
+// A short plain description of the phone and browser ("Android - Chrome"), so the owner can tell phones apart.
+function labelOf(req) {
+  return String(req.headers['x-device-label'] || '').replace(/[^A-Za-z0-9 ()._\/-]/g, '').slice(0, 40);
+}
 async function employeeName(id) {
   const [raw] = await store([['HGET', `${P}employees`, String(id)]]);
   try {
@@ -229,7 +247,7 @@ async function employeeName(id) {
 }
 // Returns null when this phone may act for the staff member (binding it if this is the first time),
 // or a message saying why not.
-async function claimFor(employeeId, device) {
+async function claimFor(employeeId, device, label = '') {
   if (!device) return 'This phone could not be identified. Reload the page and try again.';
   const empKey = String(employeeId);
   const [mine, holder] = await store([
@@ -255,9 +273,9 @@ async function claimFor(employeeId, device) {
       return `This phone is already set up for ${await employeeName(holder)}. Ask the owner to reset it in Staff.`;
     }
   }
-  const value = JSON.stringify({ employee_id: Number(employeeId), device, at: new Date().toISOString() });
+  const value = JSON.stringify({ employee_id: Number(employeeId), device, label, at: new Date().toISOString() });
   const [set] = await store([['HSETNX', `${P}devices`, empKey, value]]);
-  if (Number(set) !== 1) return claimFor(employeeId, device); // another phone won the race; check again
+  if (Number(set) !== 1) return claimFor(employeeId, device, label); // another phone won the race; check again
   await store([['HSET', `${P}devowner`, device, empKey], ['INCR', `${P}ver`]]);
   return null;
 }
@@ -288,6 +306,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    await ensureDeviceEpoch();
     if (req.method === 'GET') {
       if (await limited(req, 'read', 240)) return res.status(429).json({ error: 'Too many requests' });
       const owner = await isOwner(req);
@@ -365,7 +384,7 @@ export default async function handler(req, res) {
         if (rec && rec.device === deviceOf(req)) return res.json({ success: true });
         return res.status(409).json({ error: 'This phone was signed out by the owner. Pick your own name again.', locked: true });
       }
-      const why = await claimFor(id, deviceOf(req));
+      const why = await claimFor(id, deviceOf(req), labelOf(req));
       if (why) return res.status(409).json({ error: why, locked: true });
       return res.json({ success: true });
     }
@@ -381,6 +400,12 @@ export default async function handler(req, res) {
       const cmds = [['HDEL', `${P}devices`, id], ['INCR', `${P}ver`]];
       if (rec && rec.device) cmds.push(['HDEL', `${P}devowner`, rec.device]);
       await store(cmds);
+      return res.json({ success: true });
+    }
+
+    if (action === 'resetAllDevices') {
+      if (!owner) return res.status(401).json({ error: 'Owner login needed' });
+      await store([['DEL', `${P}devices`], ['DEL', `${P}devowner`], ['INCR', `${P}ver`]]);
       return res.json({ success: true });
     }
 
@@ -404,7 +429,7 @@ export default async function handler(req, res) {
       const item = clean(collection, body.item, owner);
       if (!item) return res.status(400).json({ error: 'Invalid data' });
       if (!owner) {
-        const why = await claimFor(item.employee_id, deviceOf(req));
+        const why = await claimFor(item.employee_id, deviceOf(req), labelOf(req));
         if (why) return res.status(409).json({ error: why, locked: true });
       }
       const key = collection === 'punches' ? `${P}punches:${item.date.slice(0, 7)}` : `${P}${HASH[collection]}`;

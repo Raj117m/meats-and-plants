@@ -89,12 +89,39 @@ export function isShared(): boolean {
   return available === true;
 }
 
+// A short description of this phone's browser, so the owner can see which phone a name is tied to.
+export function deviceLabel(): string {
+  try {
+    const ua = navigator.userAgent || '';
+    const os = /iPhone|iPad|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows PC' : /Mac/.test(ua) ? 'Mac' : 'Phone';
+    const app = /Instagram|FBAN|FBAV/.test(ua)
+      ? 'Instagram/Facebook app'
+      : /EdgA|EdgiOS|Edg\//.test(ua)
+        ? 'Edge'
+        : /SamsungBrowser/.test(ua)
+          ? 'Samsung Internet'
+          : /CriOS|Chrome/.test(ua)
+            ? 'Chrome'
+            : /FxiOS|Firefox/.test(ua)
+              ? 'Firefox'
+              : /Safari/.test(ua)
+                ? 'Safari'
+                : 'Browser';
+    const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+    return `${os} - ${app}${standalone ? ' (home screen)' : / wv\)/.test(ua) ? ' (in-app)' : ''}`;
+  } catch {
+    return '';
+  }
+}
+
 function headers(): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
   const t = ownerToken();
   if (t) h['x-owner-token'] = t;
   const d = deviceId();
   if (d) h['x-device-id'] = d;
+  const l = deviceLabel();
+  if (l) h['x-device-label'] = l;
   return h;
 }
 
@@ -298,8 +325,15 @@ export async function resetDevice(employeeId: number) {
   await pull();
 }
 
+// Owner only: sign every staff phone out at once. Each person then taps their own name to tie their phone again.
+export async function resetAllDevices() {
+  await call('POST', '', { action: 'resetAllDevices' });
+  write(VERSION_KEY, '');
+  await pull();
+}
+
 // Owner only: staff who have a phone set up, with when it was set up.
-export function deviceList(): { employee_id: number; at: string }[] {
+export function deviceList(): { employee_id: number; at: string; label?: string }[] {
   return read<any[]>(DEVICES_KEY, []);
 }
 

@@ -119,17 +119,76 @@ export interface AccuratePositionOptions {
   storeLng?: number;
 }
 
+// One GPS watcher shared by the whole app. It keeps running while the app is in use, so by the time
+// someone taps Start Shift the phone already has a good fix. (Starting cold on every tap is what
+// made the first few taps fail with "Weak GPS": a phone's first fix is rough and improves over seconds.)
+interface Reading { pos: GeoPosition; at: number }
+let readings: Reading[] = [];
+let watchId: number | null = null;
+let lastUsed = 0;
+let denied = false;
+const listeners = new Set<() => void>();
+const FRESH_MS = 45000; // a reading older than this is not trusted
+const IDLE_STOP_MS = 3 * 60 * 1000;
+
+function bestRecent(): GeoPosition | null {
+  const cutoff = Date.now() - FRESH_MS;
+  readings = readings.filter((r) => r.at >= cutoff);
+  let best: GeoPosition | null = null;
+  readings.forEach((r) => {
+    if (!best || r.pos.accuracy < best.accuracy) best = r.pos;
+  });
+  return best;
+}
+
+function ensureWatch() {
+  lastUsed = Date.now();
+  if (watchId !== null || typeof navigator === 'undefined' || !navigator.geolocation) return;
+  denied = false;
+  watchId = navigator.geolocation.watchPosition(
+    (p) => {
+      denied = false;
+      readings.push({
+        at: Date.now(),
+        pos: { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, mocked: false }
+      });
+      listeners.forEach((fn) => fn());
+    },
+    (err) => {
+      if (err.code === 1) {
+        denied = true;
+        stopWatch();
+      }
+      listeners.forEach((fn) => fn());
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 }
+  );
+}
+
+function stopWatch() {
+  if (watchId !== null && typeof navigator !== 'undefined') navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+}
+
+if (typeof window !== 'undefined') {
+  setInterval(() => {
+    if (watchId !== null && Date.now() - lastUsed > IDLE_STOP_MS) stopWatch();
+  }, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') stopWatch();
+  });
+}
+
 /**
- * v4 Accurate GPS Reader:
- * Uses navigator.geolocation.watchPosition with enableHighAccuracy: true.
- * Collects readings for up to 8 seconds and keeps the best (lowest) accuracy.
- * Stops early if accuracy is <= 30m.
+ * Accurate GPS reader. Uses the shared watcher and returns as soon as the fix is good:
+ *  - at once if a recent reading is within the threshold (30 m by default);
+ *  - after 4 s if the best reading is within 80 m;
+ *  - otherwise the best reading when the time runs out (the caller decides if it is good enough).
+ * It only fails when no reading arrived at all, or location was denied.
  */
 export async function getAccuratePosition(
   options: AccuratePositionOptions = {}
 ): Promise<GeoPosition> {
-  const storeLat = options.storeLat ?? 19.2584498;
-  const storeLng = options.storeLng ?? 72.977272;
   const mockMode = typeof window !== 'undefined' ? window.__MOCK_GEO_MODE || 'real' : 'real';
 
   if (mockMode === 'off') {
@@ -137,98 +196,53 @@ export async function getAccuratePosition(
     error.code = 1; // PERMISSION_DENIED
     throw error;
   }
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    const err: any = new Error('Geolocation is not supported by your browser.');
+    err.code = 1;
+    throw err;
+  }
 
-  // Real device GPS collection via watchPosition
+  const timeoutDuration = options.timeoutMs ?? 8000;
+  const threshold = options.stopAccuracyThreshold ?? 30;
+  const startedAt = Date.now();
+  let count = 0;
+  ensureWatch();
+
   return new Promise((resolve, reject) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      const err: any = new Error('Geolocation is not supported by your browser.');
-      err.code = 1;
-      return reject(err);
-    }
-
-    let bestPos: GeoPosition | null = null;
-    let readingsCount = 0;
-    let watchId: number | null = null;
-    let timer: NodeJS.Timeout | null = null;
-    let hasResolved = false;
-
-    const cleanup = () => {
-      if (watchId !== null) {
-        navigator.geolocation.clearWatch(watchId);
-        watchId = null;
+    let done = false;
+    let tick: ReturnType<typeof setInterval> | null = null;
+    const finish = (pos: GeoPosition | null, err?: any) => {
+      if (done) return;
+      done = true;
+      listeners.delete(check);
+      if (tick) clearInterval(tick);
+      if (pos) resolve(pos);
+      else reject(err);
+    };
+    const check = () => {
+      lastUsed = Date.now();
+      if (denied) {
+        const e: any = new Error('Location permission was denied or blocked in your browser settings.');
+        e.code = 1;
+        return finish(null, e);
       }
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
+      const best = bestRecent();
+      if (best) {
+        count++;
+        if (options.onProgress) options.onProgress(best.accuracy, count);
+        const waited = Date.now() - startedAt;
+        if (best.accuracy <= threshold || (best.accuracy <= 80 && waited >= 4000)) return finish(best);
+      }
+      if (Date.now() - startedAt >= timeoutDuration) {
+        if (best) return finish(best);
+        const e: any = new Error('Could not get a GPS reading yet. Keep the app open for a few seconds and try again.');
+        e.code = 3;
+        return finish(null, e);
       }
     };
-
-    const finish = () => {
-      if (hasResolved) return;
-      hasResolved = true;
-      cleanup();
-
-      if (bestPos) {
-        resolve(bestPos);
-      } else {
-        const err: any = new Error('Could not acquire GPS position in time. Please step near a window and retry.');
-        err.code = 3; // TIMEOUT
-        reject(err);
-      }
-    };
-
-    // Maximum collection duration: default 8 seconds
-    const timeoutDuration = options.timeoutMs ?? 8000;
-    const threshold = options.stopAccuracyThreshold ?? 30;
-
-    timer = setTimeout(() => {
-      finish();
-    }, timeoutDuration);
-
-    try {
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          readingsCount++;
-          const curAccuracy = pos.coords.accuracy;
-          const currentReading: GeoPosition = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: curAccuracy,
-            mocked: false
-          };
-
-          if (!bestPos || curAccuracy < bestPos.accuracy) {
-            bestPos = currentReading;
-          }
-
-          if (options.onProgress) {
-            options.onProgress(bestPos.accuracy, readingsCount);
-          }
-
-          // Stop early if accuracy reaches threshold (<= 30m)
-          if (curAccuracy <= threshold) {
-            finish();
-          }
-        },
-        (err) => {
-          // If denied, fail immediately
-          if (err.code === 1) {
-            cleanup();
-            hasResolved = true;
-            reject(err);
-          }
-          // Otherwise keep waiting until timeout in case a reading arrives
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 0,
-          timeout: 15000
-        }
-      );
-    } catch (e) {
-      cleanup();
-      reject(e);
-    }
+    listeners.add(check);
+    tick = setInterval(check, 500);
+    check();
   });
 }
 

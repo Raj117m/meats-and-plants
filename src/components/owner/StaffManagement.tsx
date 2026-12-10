@@ -5,7 +5,7 @@ import { formatINR } from '../../utils/currency';
 import { formatTime12, formatDuration } from '../../utils/time';
 import { shiftFor, breakFor, breakLabel, hhmmTo12 } from '../../utils/staffSchedule';
 import { DEFAULT_SETTINGS } from '../../data/defaultStaff';
-import { deviceList, resetDevice, isShared } from '../../sync';
+import { deviceList, resetDevice, resetAllDevices, isShared } from '../../sync';
 import { Settings } from '../../types';
 import {
   Users,
@@ -131,6 +131,30 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
       setPhones(deviceList());
     } catch (err: any) {
       alert(err?.message || 'Could not reset the phone. Check the connection and try again.');
+    }
+  };
+
+  const [linkCopied, setLinkCopied] = useState(false);
+  const staffLink = typeof window !== 'undefined' ? `${window.location.origin}/` : '';
+  const copyStaffLink = async () => {
+    try {
+      await navigator.clipboard.writeText(staffLink);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2500);
+    } catch {
+      window.prompt('Copy this staff link:', staffLink);
+    }
+  };
+  const handleResetAll = async () => {
+    const ok = window.confirm(
+      'Sign everyone out of their phone?\n\nEvery staff member will have to tap their own name once on their own phone to set it up again. Attendance and pay records are kept.'
+    );
+    if (!ok) return;
+    try {
+      await resetAllDevices();
+      setPhones(deviceList());
+    } catch (err: any) {
+      alert(err?.message || 'Could not reset. Check the connection and try again.');
     }
   };
 
@@ -471,6 +495,50 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         </div>
       </div>
 
+      {/* Staff phones: one link for everyone, one phone per person */}
+      {isShared() && (
+        <div className="p-4 rounded-2xl bg-white border border-[#ECE7DF] space-y-3" id="staff-phones-panel">
+          <div>
+            <p className="text-sm font-bold text-[#22201C]">Staff link &amp; phones</p>
+            <p className="text-xs text-[#7A746A] mt-0.5">
+              Send this one link to everyone. Each person opens it, taps their own name and that phone is tied to them.
+              The list of names always shows your current staff. To move someone to a new phone, tap
+              &ldquo;Allow new phone&rdquo; on their card below.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              readOnly
+              value={staffLink}
+              onFocus={(e) => e.currentTarget.select()}
+              className="flex-1 min-w-0 px-3 py-2 min-h-[44px] rounded-xl bg-[#F6F2EA] border border-[#ECE7DF] text-xs text-[#22201C]"
+            />
+            <button
+              onClick={copyStaffLink}
+              className="px-3.5 py-2 min-h-[44px] rounded-xl bg-[#2F7D4F] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
+            >
+              {linkCopied ? 'Copied' : 'Copy link'}
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`Meats & Plants staff attendance. Open this in Chrome or Safari, tap your name and continue:\n${staffLink}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 min-h-[44px] flex items-center justify-center rounded-xl bg-white border border-[#ECE7DF] text-xs font-bold text-[#22201C] cursor-pointer"
+            >
+              Send on WhatsApp
+            </a>
+          </div>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-[11px] text-[#7A746A]">
+              {employees.filter((e) => phones.some((d) => Number(d.employee_id) === e.id)).length} of {employees.length} staff have a phone set up
+            </p>
+            <button onClick={handleResetAll} className="text-[11px] text-[#B0235F] font-semibold hover:underline cursor-pointer">
+              Sign everyone out of their phone
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Staff Card Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filtered.map((emp) => {
@@ -557,7 +625,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                         <p className="text-[11px] text-[#7A746A] flex items-center gap-1.5">
                           <span>
                             {phone
-                              ? `Phone set up ${new Date(phone.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+                              ? `Phone: ${phone.label || 'set up'} · ${new Date(phone.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
                               : 'No phone set up yet'}
                           </span>
                           {phone && (
@@ -565,7 +633,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                               onClick={() => handleResetPhone(emp)}
                               className="text-[#B0235F] font-semibold hover:underline cursor-pointer"
                             >
-                              Reset phone
+                              Allow new phone
                             </button>
                           )}
                         </p>

@@ -71,6 +71,9 @@ export const StaffNamePicker: React.FC = () => {
             <p className="text-xs text-[#6E6E6A] mt-1">
               Tap your name below to view shifts, record punches, or request leaves.
             </p>
+            <p className="text-[11px] text-[#6E6E6A] mt-1">
+              Open this link in Chrome or Safari, not inside WhatsApp, so the app remembers your phone.
+            </p>
           </div>
 
           {/* Search Box */}

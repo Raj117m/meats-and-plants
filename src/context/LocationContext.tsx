@@ -18,7 +18,7 @@ interface LocationContextType {
   statusText: string;
   isLocating: boolean;
   locatingAccuracy: number | null;
-  refreshLocation: () => Promise<GeoPosition | null>;
+  refreshLocation: (timeoutMs?: number) => Promise<GeoPosition | null>;
   requestLiveLocation: () => Promise<{ success: boolean; error?: string }>;
   stopSharingLocation: () => void;
   showHelpModal: boolean;
@@ -83,14 +83,14 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   // Accurate GPS Reader with live progress
-  const refreshLocation = useCallback(async (): Promise<GeoPosition | null> => {
+  const refreshLocation = useCallback(async (timeoutMs: number = 8000): Promise<GeoPosition | null> => {
     setIsLocating(true);
     setLocatingAccuracy(null);
     try {
       const pos = await getAccuratePosition({
         storeLat: storeCoords.lat,
         storeLng: storeCoords.lng,
-        timeoutMs: 8000,
+        timeoutMs,
         stopAccuracyThreshold: 30,
         onProgress: (acc) => {
           setLocatingAccuracy(acc);
@@ -169,6 +169,14 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     refreshLocation();
   }, [mockMode, storeCoords.lat, storeCoords.lng, refreshLocation]);
+
+  // Keep the GPS warm and the green/red pill current while the app is open.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshLocation(8000);
+    }, 30000);
+    return () => clearInterval(id);
+  }, [refreshLocation]);
 
   // Compute v4 Decision Rule:
   // distance = haversine(user, store)

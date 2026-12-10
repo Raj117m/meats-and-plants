@@ -113,14 +113,14 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
 
   // A new GPS reading at the moment of the tap, never a saved one. Throws unless the phone is at the café.
   const readLocationAtCafe = async (what: string) => {
-    const pos = await refreshLocation();
+    const pos = await refreshLocation(20000);
     if (!pos) {
       setShowHelpModal(true);
       throw new Error('Could not read your location. Allow location, step near a window and try again.');
     }
     const check = checkAtCafe(pos, storeCoords);
     if (check.weak) {
-      throw new Error(`Weak GPS signal (±${Math.round(pos.accuracy)}m). Step near a window and try again.`);
+      throw new Error(`Still finding your exact spot (±${Math.round(pos.accuracy)}m). Wait a few seconds, then tap again.`);
     }
     if (!check.ok) {
       throw new Error(
