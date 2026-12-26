@@ -8,6 +8,7 @@ import { PunchFixModal } from './PunchFixModal';
 import { RulesModal } from '../common/RulesModal';
 import { formatTime12, formatCountdown, formatDuration } from '../../utils/time';
 import { cafeDate, cafeDayLabel, isAfterMidnightShift } from '../../utils/cafeDay';
+import { pushSupported, pushEnabled, enablePush } from '../../push';
 import { formatDistance, checkAtCafe } from '../../utils/geo';
 import { breakLabel, hhmmTo12, shiftLengthMinutes } from '../../utils/staffSchedule';
 import {
@@ -46,6 +47,20 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fixModalOpen, setFixModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [remindOn, setRemindOn] = useState<boolean | null>(null);
+  const [remindMsg, setRemindMsg] = useState('');
+  useEffect(() => {
+    if (pushSupported()) pushEnabled().then(setRemindOn).catch(() => setRemindOn(false));
+  }, []);
+  const turnOnReminder = async () => {
+    try {
+      await enablePush(currentStaff!.id);
+      setRemindOn(true);
+      setRemindMsg('');
+    } catch (e: any) {
+      setRemindMsg(e.message || 'Could not turn on the reminder.');
+    }
+  };
 
   // Dynamic seconds for live rendering
   const [liveWorkedSeconds, setLiveWorkedSeconds] = useState(0);
@@ -265,6 +280,17 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
 
   return (
     <div className="space-y-4 max-w-[430px] mx-auto pb-10">
+      {remindOn === false && (
+        <div className="p-3 rounded-xl bg-white border border-[#E6E6E2] text-xs flex items-center justify-between gap-3">
+          <span className="text-[#6E6E6A]">{remindMsg || 'Get a daily reminder to punch in.'}</span>
+          <button
+            onClick={turnOnReminder}
+            className="shrink-0 px-3 min-h-[36px] rounded-lg border border-[#0A0A0A] text-[#0A0A0A] font-semibold cursor-pointer"
+          >
+            Remind me
+          </button>
+        </div>
+      )}
       {/* Top Header Card */}
       <div className="p-4 rounded-xl bg-white border border-[#E6E6E2] shadow-2xs flex items-center justify-between">
         <div className="flex items-center gap-3">

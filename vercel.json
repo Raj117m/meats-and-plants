@@ -6,6 +6,7 @@
       "destination": "/index.html"
     }
   ],
+  "crons": [{ "path": "/api/remind", "schedule": "30 5 * * *" }],
   "git": {
     "deploymentEnabled": {
       "gh-pages": false

@@ -46,7 +46,7 @@ async function tcp() {
   return tcpClient;
 }
 
-const P = 'mp:';
+export const P = 'mp:';
 const DEFAULT_PASSWORD = process.env.OWNER_PASSWORD || 'meats2026';
 const SESSION_DAYS = 30;
 
@@ -91,7 +91,7 @@ async function ensureNarayanNoGeoLock() {
   narayanChecked = true;
 }
 
-async function store(commands) {
+export async function store(commands) {
   if (MODE === 'tcp') {
     const c = await tcp();
     return Promise.all(commands.map((cmd) => c.sendCommand(cmd.map((x) => String(x)))));
