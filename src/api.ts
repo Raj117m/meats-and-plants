@@ -16,7 +16,7 @@ import { DEFAULT_STAFF, DEFAULT_SETTINGS, DEFAULT_HOLIDAYS } from './data/defaul
 import { shiftFor, breakFor } from './utils/staffSchedule';
 
 import * as sync from './sync';
-import { cafeDate, cafeMinutes, cafeTimestamp } from './utils/cafeDay';
+import { cafeDate, cafeMinutes, cafeTimestamp, istParts } from './utils/cafeDay';
 
 const API_BASE = '/api';
 // The old Express server is not used: every phone works from its own copy and shares changes
@@ -236,7 +236,7 @@ function computeLocalDayState(employeeId: number, date: string = getTodayDateStr
   if (shiftStart) {
     const ci = new Date(shiftStart);
     const [startH, startM] = shift.start.split(':').map(Number);
-    const lateBy = cafeMinutes(ci.getHours(), ci.getMinutes()) - cafeMinutes(startH, startM) - (settings.grace_minutes || 0);
+    const lateBy = cafeMinutes(istParts(ci).hours, istParts(ci).minutes) - cafeMinutes(startH, startM) - (settings.grace_minutes || 0);
     if (lateBy > 0) {
       isLate = true;
       lateMinutes = lateBy;

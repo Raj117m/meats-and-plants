@@ -16,6 +16,7 @@ export function formatTime12(timeStr: string | null | undefined): string {
   }
 
   return dateObj.toLocaleTimeString('en-IN', {
+    ...(timeStr.includes('T') ? { timeZone: 'Asia/Kolkata' } : {}),
     hour: 'numeric',
     minute: '2-digit',
     hour12: true
@@ -53,8 +54,11 @@ export function formatDuration(seconds: number): string {
  */
 export function formatDateReadable(dateStr: string): string {
   try {
+    // A plain YYYY-MM-DD is a calendar date, not a moment: read it as such so the weekday never shifts with the device timezone.
+    const plain = /^\d{4}-\d{2}-\d{2}$/.test(dateStr);
     const d = new Date(dateStr);
     return d.toLocaleDateString('en-IN', {
+      timeZone: plain ? 'UTC' : 'Asia/Kolkata',
       weekday: 'short',
       day: 'numeric',
       month: 'short',

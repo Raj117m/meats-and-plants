@@ -10,6 +10,7 @@ export interface Employee {
   joining_date: string;
   is_active: number;
   bonus_preference: 'pay' | 'leave';
+  skip_geo_lock?: number;
   avatar_color: string;
   break_bank_skipped?: number;
   bonus_holidays_earned?: number;

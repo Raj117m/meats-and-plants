@@ -73,6 +73,24 @@ async function ensureDeviceEpoch() {
   epochChecked = true;
 }
 
+// One-time, on the first request after this deploy: the owner asked for Narayan to have no location lock.
+// Only done if exactly one active staff member is called Narayan; the owner can switch it back on in the staff editor.
+let narayanChecked = false;
+async function ensureNarayanNoGeoLock() {
+  if (narayanChecked) return;
+  const [first] = await store([['SETNX', `${P}mig:narayan-geo-2026-12-26`, '1']]);
+  if (Number(first) === 1) {
+    const [rows] = await store([['HGETALL', `${P}employees`]]);
+    const list = hashToList(rows);
+    const matches = list.filter((e) => !e.is_deleted && String(e.name || '').trim().toLowerCase() === 'narayan');
+    if (matches.length === 1 && !matches[0].skip_geo_lock) {
+      const updated = { ...matches[0], skip_geo_lock: 1 };
+      await store([['HSET', `${P}employees`, String(updated.id), JSON.stringify(updated)], ['INCR', `${P}ver`]]);
+    }
+  }
+  narayanChecked = true;
+}
+
 async function store(commands) {
   if (MODE === 'tcp') {
     const c = await tcp();
@@ -307,6 +325,7 @@ export default async function handler(req, res) {
 
   try {
     await ensureDeviceEpoch();
+    await ensureNarayanNoGeoLock();
     if (req.method === 'GET') {
       if (await limited(req, 'read', 240)) return res.status(429).json({ error: 'Too many requests' });
       const owner = await isOwner(req);

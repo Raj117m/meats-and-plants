@@ -3,6 +3,7 @@ import { api, getTodayDateStr, getCurrentMonthStr } from '../../api';
 import { Employee, LeaveRequest } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { formatTime12, formatDuration } from '../../utils/time';
+import { cafeDate, cafeDayLabel } from '../../utils/cafeDay';
 import { shiftFor, breakFor, breakLabel, hhmmTo12 } from '../../utils/staffSchedule';
 import { DEFAULT_SETTINGS } from '../../data/defaultStaff';
 import { deviceList, resetDevice, resetAllDevices, isShared } from '../../sync';
@@ -50,6 +51,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
   const [editShiftStart, setEditShiftStart] = useState('12:00');
   const [editShiftEnd, setEditShiftEnd] = useState('00:00');
   const [editHasBreak, setEditHasBreak] = useState(true);
+  const [editSkipGeo, setEditSkipGeo] = useState(false);
   const [editBreakMinutes, setEditBreakMinutes] = useState(180);
   const [editBreakStart, setEditBreakStart] = useState('');
   const [shopSettings, setShopSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -221,6 +223,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
     setEditShiftStart(sh.start);
     setEditShiftEnd(sh.end);
     setEditHasBreak(br.allowed);
+    setEditSkipGeo(!!emp.skip_geo_lock);
     setEditBreakMinutes(br.allowed ? br.minutes : shopSettings.break_length_minutes || 180);
     setEditBreakStart(emp.break_start || '');
   };
@@ -242,6 +245,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
         shift_start: editShiftStart,
         shift_end: editShiftEnd,
         has_break: editHasBreak ? 1 : 0,
+        skip_geo_lock: editSkipGeo ? 1 : 0,
         break_minutes: Number(editBreakMinutes) || 0,
         break_start: editBreakStart
       });
@@ -679,7 +683,7 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold text-[#7A746A] uppercase tracking-wider flex items-center gap-1">
                     <Clock size={11} className="text-[#0A0A0A]" />
-                    <span>Today's Shift Log ({new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})</span>
+                    <span>Today's Shift Log ({cafeDayLabel(cafeDate())})</span>
                   </span>
                   {todayItem ? (
                     <span
@@ -1043,6 +1047,21 @@ export const StaffManagement: React.FC<StaffManagementProps> = ({
                 editBreakStart,
                 setEditBreakStart
               )}
+
+              <label className="flex items-center gap-3 min-h-[44px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editSkipGeo}
+                  onChange={(e) => setEditSkipGeo(e.target.checked)}
+                  className="w-5 h-5 accent-[#2F7D4F] cursor-pointer"
+                />
+                <span className="font-bold text-[#22201C]">
+                  No location lock for this person
+                  <span className="block text-[10px] font-normal text-[#7A746A]">
+                    They can start shift and break from anywhere. Their time is still recorded.
+                  </span>
+                </span>
+              </label>
 
               {/* Active Status */}
               <div>

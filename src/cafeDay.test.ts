@@ -5,7 +5,9 @@ const mem = new Map<string, string>();
 let api: typeof import('./api').api;
 
 // 6 December 2026 is the working day in these tests; hour 24+ means after midnight.
-const at = (day: number, h: number, m = 0) => vi.setSystemTime(new Date(2026, 11, day, h, m));
+// Times are Indian time, whatever timezone the machine running the tests is in.
+const ist = (day: number, h: number, m = 0) => new Date(Date.UTC(2026, 11, day, h, m) - 330 * 60 * 1000);
+const at = (day: number, h: number, m = 0) => vi.setSystemTime(ist(day, h, m));
 const types = () => JSON.parse(mem.get('mp_punches_store') || '[]').map((p: any) => `${p.type}@${p.date}`);
 
 beforeAll(async () => {
@@ -51,7 +53,7 @@ describe('a shift that ends after midnight', () => {
     at(7, 11);
     await api.submitManualPunch({ employee_id: 1, type: 'check_out', date: '2026-12-06', time: '00:30' });
     const state = await api.getTodayState(1, '2026-12-06');
-    expect(new Date(state.shiftEnd!).getTime()).toBe(new Date(2026, 11, 7, 0, 30).getTime());
+    expect(new Date(state.shiftEnd!).getTime()).toBe(ist(7, 0, 30).getTime());
     expect(state.workedSeconds).toBeGreaterThan(8 * 3600);
   });
 
@@ -68,7 +70,20 @@ describe('a shift that ends after midnight', () => {
     });
     await api.reviewPunchRequest(requestId, 'approved');
     const state = await api.getTodayState(1, '2026-12-06');
-    expect(new Date(state.shiftEnd!).getTime()).toBe(new Date(2026, 11, 7, 0, 0).getTime());
+    expect(new Date(state.shiftEnd!).getTime()).toBe(ist(7, 0, 0).getTime());
+  });
+
+  it('names the right weekday in Indian time, even just after midnight and before 5 am', async () => {
+    const { cafeDate, cafeDayLabel } = await import('./utils/cafeDay');
+    const { formatDateReadable } = await import('./utils/time');
+    // Saturday 26 Dec 2026, 12:30 am in India: still the café's Friday (the day ends at 5 am)
+    expect(cafeDate(ist(26, 0, 30))).toBe('2026-12-25');
+    expect(cafeDayLabel(cafeDate(ist(26, 0, 30)))).toMatch(/^Friday/);
+    // Saturday 26 Dec 2026, 5:00 am and midday: Saturday
+    expect(cafeDayLabel(cafeDate(ist(26, 5, 0)))).toMatch(/^Saturday/);
+    expect(cafeDayLabel(cafeDate(ist(26, 12, 0)))).toMatch(/^Saturday/);
+    // A plain date is a calendar date: it keeps its weekday on any device
+    expect(formatDateReadable('2026-12-26')).toMatch(/^Sat/);
   });
 
   it('counts a clock-in after midnight as very late, not early', async () => {

@@ -7,6 +7,7 @@ import { StaffMapCard } from './StaffMapCard';
 import { PunchFixModal } from './PunchFixModal';
 import { RulesModal } from '../common/RulesModal';
 import { formatTime12, formatCountdown, formatDuration } from '../../utils/time';
+import { cafeDate, cafeDayLabel, isAfterMidnightShift } from '../../utils/cafeDay';
 import { formatDistance, checkAtCafe } from '../../utils/geo';
 import { breakLabel, hhmmTo12, shiftLengthMinutes } from '../../utils/staffSchedule';
 import {
@@ -113,6 +114,12 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
 
   // A new GPS reading at the moment of the tap, never a saved one. Throws unless the phone is at the café.
   const readLocationAtCafe = async (what: string) => {
+    // The owner can switch the location lock off for one person. Their time is still recorded as usual,
+    // with their real position if the phone has one and the café's spot if not.
+    if (currentStaff?.skip_geo_lock) {
+      const best = (await refreshLocation(4000).catch(() => null)) || userLocation;
+      return best || { lat: storeCoords.lat, lng: storeCoords.lng, accuracy: 20 };
+    }
     const pos = await refreshLocation(20000);
     if (!pos) {
       setShowHelpModal(true);
@@ -272,6 +279,9 @@ export const TodayTab: React.FC<TodayTabProps> = ({ onRefreshNeeded }) => {
               {currentStaff?.name}
             </div>
             <div className="text-xs text-[#6E6E6A]">
+              <span className="font-semibold text-[#0A0A0A]">{cafeDayLabel(cafeDate())}</span>
+              {isAfterMidnightShift() && <span title="The café day changes at 5 am"> (after midnight, new day at 5 am)</span>}
+              {' · '}
               {currentStaff?.role}
               {dayState?.scheduledStart && dayState?.scheduledEnd && (
                 <> · Shift {hhmmTo12(dayState.scheduledStart)} – {hhmmTo12(dayState.scheduledEnd)}</>
